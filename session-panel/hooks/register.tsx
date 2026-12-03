@@ -219,6 +219,9 @@ export const register: Register = on => {
     const saved = (await $.store.get('collapsed').catch(() => undefined)) as Collapsed | undefined
     if (saved) await update($, collapsed, () => ({ ...OPEN, ...saved }))
     await loadMods($).catch(() => undefined)
+    // In the terminal the pane draws inline above the prompt and takes half the screen:
+    // open it there only on /session-panel. The desktop app still opens it at start.
+    if (e.surface === 'terminal') return next(e)
     void $.ui.open({ id: PANE, title: TITLE }).then(opened => {
       if (!opened.isPlaced) $.ui.log(`session-panel: pane not placed: ${opened.reason}`)
     })

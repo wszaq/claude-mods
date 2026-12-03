@@ -387,3 +387,26 @@ test('the header pose follows the steps and the subagent avatars follow the mode
     await ui.unmount()
   }
 })
+
+test('the pane opens at start on desktop, and in the terminal only on /session-panel', async ($, on) => {
+  const opened: string[] = []
+  on('command.register', () => ({ value: { command: 'session-panel' } }))
+  on('ui.open', (_, e) => {
+    opened.push(e.id)
+    return { value: { isPlaced: true } }
+  })
+  on('ui.panes', () => ({ value: [] }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('store.get', () => ({ value: undefined }))
+  on('settings.read', () => ({ value: {} }))
+  on('command.list', () => ({ value: [] }))
+  on('env.get', () => ({ value: '/home/me' }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(opened).toEqual([])
+  await $.command.run({ command: 'session-panel', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  expect(opened).toEqual(['session'])
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(opened).toEqual(['session', 'session'])
+})
