@@ -4,27 +4,43 @@ import type { EngineInterface, Register } from 'claude-code'
 // then the mod runs the built-in /goal with the draft plus the fixed done-template.
 // Nothing enters the main conversation before the approval.
 
+// The /goal evaluator reads only the transcript and runs no commands (code.claude.com/docs/en/goal),
+// so each clause asks for its evidence there: the command and its output, or why it does not apply.
+export const MAX_TURNS = 40
 export const TEMPLATE =
-  ' AND the work is verified by a test or check that ran, with its output shown;' +
-  ' CI is green on the pushed commit where the repo has CI;' +
-  " the changes are committed and pushed by the repo's version-control rules (no direct push to a deploy repo);" +
-  ' the planning files are updated and the vault plan check exits 0 where the workspace has one;' +
+  ' AND the transcript shows the evidence for each of these, as the command and its output:' +
+  ' the check above and every other test or check of the work ran and passed;' +
+  ' CI is green on the pushed commit, or the repo has no CI;' +
+  " the changes are committed and pushed by the repo's version-control rules (no direct push to a deploy repo)," +
+  ' and git status shows none of them uncommitted;' +
+  ' the planning files are updated and the vault plan check exits 0, or the workspace has none;' +
   ' the session activity log has "## Open items" with none;' +
   ' AND THEN /session-handoff has run.' +
   ' Pause: the goal also counts as met, without the handoff, while the last message asks Adam a DECISION or BLOCKED' +
-  ' question that only he can answer; the session-goal mod sets this goal again after his answer.'
+  ' question that only he can answer; the session-goal mod sets this goal again after his answer.' +
+  ` Bound: after ${MAX_TURNS} turns, stop and ask Adam a BLOCKED question that lists what is left and what failed.`
+/** The built-in /goal accepts a condition of 4,000 characters at most. */
+export const GOAL_MAX = 4000
+const SUMMARY =
+  '+ fixed done-template, each shown by its command output: checks pass, CI green, committed and pushed,' +
+  ' plan synced, no open items, then /session-handoff.' +
+  ` It stops for your answer on a DECISION or BLOCKED question, or after ${MAX_TURNS} turns.`
+export const RESUME = 'Resume the work in progress that was stopped before /sg.'
 
 const TAIL_CHARS = 6000
 const ITEM_CHARS = 800
 const MAX_REDRAFTS = 3
-const STOP = /^(stop|clear|off|cancel)$/i
+const STOP = /^(stop|clear|off|cancel|reset|none)$/i
 const PAUSE = /\b(DECISION|BLOCKED)\b/
 
 const SYSTEM =
   "You write the goal condition for Claude Code's /goal command." +
-  ' Read the recent chat and the hint, then state the end state of the work in progress as one checkable condition:' +
-  ' name the concrete files, tests, commands or backlog item that prove it.' +
-  ' Use one or two sentences, 400 characters at most, in plain English.' +
+  ' Read the recent chat and the hint, then state the end state of the work in progress as one measurable condition.' +
+  ' Include (1) the end state, (2) the check that proves it with its expected result, such as "npm test exits 0"' +
+  ' or "the /jobs page shows the Score column", and (3) one scope limit, such as "no other test file changes".' +
+  ' Name only commands, files and IDs that appear in the chat, the hint or the backlog line; do not invent them.' +
+  ' Do not write a vague goal such as "fix everything" or "make it better".' +
+  ' Use at most three sentences and 600 characters, in plain English.' +
   ' Do not add rules about verification, CI, commits, pushes, open items or handoff: they are added after your text.' +
   ' Output only the condition, with no preamble, quotes or list.'
 
@@ -72,8 +88,8 @@ async function context($: EngineInterface, hint: string) {
   ].filter(Boolean).join('\n\n')
 }
 
-async function draft($: EngineInterface, hint: string): Promise<string> {
-  const fallback = hint || 'Finish the work in progress in this session'
+// On a failed draft: the fallback (the previous draft or the hint), never a vague default goal.
+async function draft($: EngineInterface, hint: string, fallback: string): Promise<string> {
   const r = await $.model.complete({
     model: 'haiku',
     effort: 'high',
@@ -99,6 +115,7 @@ function goalLater($: EngineInterface, args: string) {
 export const register: Register = on => {
   let active: string | null = null // the goal set now, by /sg or by hand
   let ours: string | null = null // the goal /sg set, until /session-handoff runs
+  let stopped = false // the last main-loop turn was interrupted, often to type /sg
 
   const handoffRan = () => { ours = null; active = null }
 
@@ -111,6 +128,11 @@ export const register: Register = on => {
     })
     return next(e)
   })
+
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) stopped = e.reason === 'aborted'
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   // A /goal typed by hand counts too, so /sg asks before it replaces one.
   on('command.run', { command: 'goal' }, async ($, e, next) => {
@@ -145,6 +167,19 @@ export const register: Register = on => {
     const hint = e.args.trim()
     const ask = (question: string, options: string[]) =>
       $.ui.ask(question, { options, header: 'Goal' }).catch(() => 'Cancel')
+    // /sg typed after a stop: an exit without a new goal resumes the stopped work.
+    // A command.run hook cannot submit a prompt (it would wait on itself), so a timer does it
+    // once /sg has returned; the dialog answer just given backs its consent for ten seconds.
+    const resume = (text: string) => {
+      if (!stopped) return { text }
+      stopped = false
+      $.clock.after(1, () =>
+        $.prompt.submit({ text: RESUME, consent: 'Answered the /sg dialog' }).then(
+          () => undefined,
+          err => $.ui.log(`session-goal: resume failed: ${String(err)}`),
+        ))
+      return { text: `${text} Resuming the work.` }
+    }
 
     if (STOP.test(hint)) {
       ours = active = null
@@ -152,21 +187,24 @@ export const register: Register = on => {
       return { text: 'Session goal cleared.' }
     }
     if (active && (await ask(`A goal is already set:\n\n${active}\n\nReplace it?`, ['Replace', 'Keep'])) !== 'Replace') {
-      return { text: 'Kept the current goal.' }
+      return resume('Kept the current goal.')
     }
 
-    let goal = await draft($, hint)
+    let goal = await draft($, hint, hint)
+    if (!goal) return resume('No goal set: the draft failed. Run /sg <hint> with the end state and its check.')
     for (let round = 0; ; round++) {
       const answer = await ask(
-        `Set this session goal? (Type a correction under Other to redraft.)\n\n${goal}\n\n+ fixed done-template: verified, CI green, committed and pushed, plan synced, no open items, then /session-handoff.`,
+        `Set this session goal? (Type a correction under Other to redraft.)\n\n${goal}\n\n${SUMMARY}`,
         ['Approve', 'Cancel'],
       )
       if (answer === 'Approve') break
-      if (answer === 'Cancel' || round >= MAX_REDRAFTS) return { text: 'No goal set.' }
-      goal = await draft($, `${hint ? `${hint}\n` : ''}Previous draft: ${goal}\nCorrection: ${answer}`)
+      if (answer === 'Cancel' || round >= MAX_REDRAFTS) return resume('No goal set.')
+      goal = await draft($, `${hint ? `${hint}\n` : ''}Previous draft: ${goal}\nCorrection: ${answer}`, goal)
     }
 
+    goal = goal.slice(0, GOAL_MAX - TEMPLATE.length)
     const condition = goal + TEMPLATE
+    stopped = false // /goal starts its own turn
     active = ours = condition
     goalLater($, condition)
     return { text: `Goal set: ${goal}` }

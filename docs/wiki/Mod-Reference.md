@@ -214,9 +214,13 @@ It also reads the repository root, the branch, and the `BACKLOG.md` line of an i
 The main conversation gets nothing before the approval.
 
 The dialog offers Approve and Cancel. Type a correction under Other to redraft, three times at most.
-Approve runs `/goal` with the draft plus a fixed done-template: verified by a check that ran, CI green, committed and pushed by the repository rules, plan files synced, no open items, and then `/session-handoff`.
-If Haiku fails, the draft is the hint, or "Finish the work in progress in this session".
+Haiku writes one measurable end state: the check that proves it, with its expected result, and one scope limit. It names only commands, files and IDs from the chat, the hint or the backlog line.
+Approve runs `/goal` with the draft plus a fixed done-template: the checks passed, CI green, committed and pushed by the repository rules, plan files synced, no open items, and then `/session-handoff`.
+The `/goal` evaluator reads only the transcript, so the template asks for the command and its output as the evidence for each clause.
+After 40 turns the goal stops on a BLOCKED question that lists what is left. The condition is cut to the 4,000-character limit of `/goal`.
+If Haiku fails, the draft is the hint or the previous draft. With neither, `/sg` sets no goal.
 If a goal is already set, `/sg` asks before it replaces it.
 
 A question that only you can answer pauses the goal: the last message names DECISION or BLOCKED, and the handoff does not run.
 Your next typed reply sets the same goal again. After `/session-handoff` runs, a reply sets no goal.
+If you stopped a turn to type `/sg` and then end it without a new goal (Cancel, Keep, or a failed draft), the mod resumes the stopped work.

@@ -1,5 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
-import { TEMPLATE, tail, backlogItem } from './register'
+import { TEMPLATE, GOAL_MAX, MAX_TURNS, RESUME, tail, backlogItem } from './register'
 
 const START = { cwd: '/work', surface: 'terminal' as const, isInteractive: true }
 const run = (command: string, args = '') => ({ command, args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } })
@@ -14,6 +14,7 @@ function engine(on: any, opts: { drafts?: (string | null)[]; answers?: string[];
   const goals: string[] = []
   const logs: string[] = []
   const reads: string[] = []
+  const submitted: string[] = []
   const clock = mock.clock(on)
   const drafts = [...(opts.drafts ?? ['The flaky agent-jobs test passes 20 runs in a row'])]
   const answers = [...(opts.answers ?? ['Approve'])]
@@ -26,7 +27,8 @@ function engine(on: any, opts: { drafts?: (string | null)[]; answers?: string[];
     { role: 'assistant', text: 'The test races on the run ledger.', toolUses: [] },
     ...(opts.lastReply ? [{ role: 'assistant', text: opts.lastReply, toolUses: [] }] : []),
   ] }))
-  on('prompt.submit', ($: any, e: any) => ({ text: e.text }))
+  on('prompt.submit', ($: any, e: any) => { submitted.push(e.text); return { text: e.text } })
+  on('turn.complete', () => ({ text: '' }))
   on('tool.call', { tool: 'Skill' }, () => ({ result: { success: true, commandName: 'session-handoff' } }))
   on('vcs.detect', () => ({ vcs: 'git', root: '/work', mainRoot: null, revision: 'abc', branch: 'main', defaultBranch: 'main', remote: null }))
   on('ui.log', ($: any, e: any) => { logs.push(String(e.text)); return { value: undefined } })
@@ -47,7 +49,7 @@ function engine(on: any, opts: { drafts?: (string | null)[]; answers?: string[];
     goals.push(e.args)
     return { text: '' }
   })
-  return { prompts, asked, goals, logs, clock, reads }
+  return { prompts, asked, goals, logs, clock, reads, submitted }
 }
 
 
@@ -165,4 +167,84 @@ test('a plain chat reply without a DECISION or BLOCKED question sets no goal aga
   await $.prompt.submit(PROMPT)
   await e.clock.advance(10)
   expect(e.goals).toHaveLength(1)
+})
+
+const TURN = { answer: '', durationMs: 1, turnId: 't1' }
+const ABORTED = { ...TURN, isAborted: true, reason: 'aborted' as const }
+
+test('Cancel after a stopped turn resumes the stopped work', async ($, on) => {
+  const e = engine(on, { answers: ['Cancel'] })
+  await $.session.start(START)
+  await $.turn.complete(ABORTED)
+  const r = await $.command.run(sg())
+  await e.clock.advance(10)
+  expect(e.logs).toEqual([])
+  expect(r.text).toBe('No goal set. Resuming the work.')
+  expect(e.submitted).toEqual([RESUME])
+  expect(e.goals).toHaveLength(0)
+  expect(e.logs).toEqual([])
+  expect(r.text).toBe('No goal set. Resuming the work.')
+})
+
+test('Cancel after a finished turn, or a stopped subagent turn, resumes nothing', async ($, on) => {
+  const e = engine(on, { drafts: ['a', 'b'], answers: ['Cancel', 'Cancel'] })
+  await $.session.start(START)
+  await $.turn.complete({ ...TURN, isAborted: false, reason: 'answer' })
+  expect((await $.command.run(sg())).text).toBe('No goal set.')
+  await $.turn.complete({ ...ABORTED, agentId: 'sub' })
+  expect((await $.command.run(sg())).text).toBe('No goal set.')
+  expect(e.submitted).toEqual([])
+})
+
+test('Approve after a stopped turn starts /goal and submits no resume prompt', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  await $.turn.complete(ABORTED)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  expect(e.submitted).toEqual([])
+  expect(e.goals).toHaveLength(1)
+})
+
+test('a failed draft with no hint sets no vague goal and asks nothing', async ($, on) => {
+  const e = engine(on, { drafts: [null] })
+  await $.session.start(START)
+  const r = await $.command.run(sg())
+  await e.clock.advance(10)
+  expect(e.asked).toHaveLength(0)
+  expect(e.goals).toHaveLength(0)
+  expect(r.text).toContain('the draft failed')
+})
+
+test('a failed redraft keeps the previous draft', async ($, on) => {
+  const e = engine(on, { drafts: ['first draft', null], answers: ['add the retry path', 'Approve'] })
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  expect(e.goals).toEqual(['first draft' + TEMPLATE])
+})
+
+test('the condition stays within the /goal limit of 4,000 characters', async ($, on) => {
+  const e = engine(on, { drafts: ['x'.repeat(5000)] })
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  expect(e.goals[0]!.length).toBe(GOAL_MAX)
+  expect(e.goals[0]!.endsWith(TEMPLATE)).toBe(true)
+})
+
+test('the template asks for transcript evidence and has a turn bound that pauses on BLOCKED', async () => {
+  expect(TEMPLATE).toContain('the transcript shows the evidence')
+  expect(TEMPLATE).toContain(`after ${MAX_TURNS} turns`)
+  expect(TEMPLATE).toMatch(/after \d+ turns, stop and ask Adam a BLOCKED question/)
+})
+
+test('/goal none clears the goal, so /sg asks no Replace question', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  await $.command.run(run('goal', 'tests pass'))
+  await $.command.run(run('goal', 'none'))
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  expect(e.asked[0]).toContain('Set this session goal?')
 })
