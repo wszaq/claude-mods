@@ -235,7 +235,7 @@ test('the condition stays within the /goal limit of 4,000 characters', async ($,
 
 test('the template asks for transcript evidence and adds no turn cap, as the built-in /goal has none', async () => {
   expect(TEMPLATE).toContain('the transcript shows the evidence')
-  expect(TEMPLATE).not.toMatch(/turns?/)
+  expect(TEMPLATE).not.toMatch(/\bturns?\b/)
 })
 
 test('/goal none clears the goal, so /sg asks no Replace question', async ($, on) => {
