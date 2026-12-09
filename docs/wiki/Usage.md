@@ -45,6 +45,7 @@ Run `/verify-gate on` to enable them again.
 - Run `/ship list` to see output files recorded in the current session.
 - Run `/radar` if you have the external session registry.
 - Run `/session-panel` in the Code tab of the Claude desktop app to show the Session pane. Run `/session-panel close` to close it.
+- Run `/sg` after work has started to set a session goal. Approve the draft to start `/goal`. Run `/sg stop` to clear it.
 
 The [reference](https://github.com/wszaq/claude-mods/blob/main/docs/reference/mods.md) explains each command and its limits.
 

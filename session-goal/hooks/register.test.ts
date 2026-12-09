@@ -1,0 +1,168 @@
+import { test, expect, mock } from 'claude-code/testing'
+import { TEMPLATE, tail, backlogItem } from './register'
+
+const START = { cwd: '/work', surface: 'terminal' as const, isInteractive: true }
+const run = (command: string, args = '') => ({ command, args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } })
+const sg = (args = '') => run('sg', args)
+const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+const BACKLOG = '# Backlog\n- [ ] JMC-136 Fix the flaky agent-jobs test\n- [ ] JMC-137 Other item\n'
+
+// The engine beneath the mod: chat rows, repo, BACKLOG.md, Haiku replies, dialog answers, /goal runs.
+function engine(on: any, opts: { drafts?: (string | null)[]; answers?: string[]; lastReply?: string }) {
+  const prompts: { model: string; effort?: string; prompt: string }[] = []
+  const asked: string[] = []
+  const goals: string[] = []
+  const logs: string[] = []
+  const reads: string[] = []
+  const clock = mock.clock(on)
+  const drafts = [...(opts.drafts ?? ['The flaky agent-jobs test passes 20 runs in a row'])]
+  const answers = [...(opts.answers ?? ['Approve'])]
+  on('command.register', ($: any, e: any) => ({ value: { command: e.name } }))
+  on('session.start', ($: any, e: any) => ({ cwd: e.cwd }))
+  on('session.cwd', () => ({ value: '/work' }))
+  on('session.messages', () => ({ value: [
+    { role: 'user', text: 'fix JMC-136 please', toolUses: [] },
+    { role: 'assistant', text: '', toolUses: [{ name: 'Bash' }] },
+    { role: 'assistant', text: 'The test races on the run ledger.', toolUses: [] },
+    ...(opts.lastReply ? [{ role: 'assistant', text: opts.lastReply, toolUses: [] }] : []),
+  ] }))
+  on('prompt.submit', ($: any, e: any) => ({ text: e.text }))
+  on('tool.call', { tool: 'Skill' }, () => ({ result: { success: true, commandName: 'session-handoff' } }))
+  on('vcs.detect', () => ({ vcs: 'git', root: '/work', mainRoot: null, revision: 'abc', branch: 'main', defaultBranch: 'main', remote: null }))
+  on('ui.log', ($: any, e: any) => { logs.push(String(e.text)); return { value: undefined } })
+  on('fs.read', ($: any, e: any) => { reads.push(e.path); return { value: /[\\/]work[\\/]BACKLOG\.md$/.test(e.path) ? BACKLOG : '' } })
+  on('model.complete', ($: any, e: any) => {
+    prompts.push({ model: e.model, effort: e.effort, prompt: String(e.prompt) })
+    const text = drafts.shift()
+    return { value: text == null
+      ? { isAnswered: false, reason: 'api-error', status: 500, error: 'api_error', usage }
+      : { isAnswered: true, text, usage, model: e.model } }
+  })
+  on('tool.call', { tool: 'AskUserQuestion' }, ($: any, e: any) => {
+    const question = e.questions[0].question
+    asked.push(question)
+    return { result: { questions: e.questions, answers: { [question]: answers.shift() ?? 'Cancel' } } }
+  })
+  on('command.run', { command: 'goal' }, ($: any, e: any) => {
+    goals.push(e.args)
+    return { text: '' }
+  })
+  return { prompts, asked, goals, logs, clock, reads }
+}
+
+
+test('tail keeps the newest text rows under the cap and drops empty tool rows', async () => {
+  const rows = [{ role: 'user', text: 'a'.repeat(50) }, { role: 'assistant', text: '' }, { role: 'assistant', text: 'last' }]
+  expect(tail(rows, 1000)).toBe(`user: ${'a'.repeat(50)}\nassistant: last`)
+  expect(tail(rows, 20)).toBe('assistant: last')
+})
+
+test('backlogItem finds the named item line', async () => {
+  expect(backlogItem(BACKLOG, 'fix JMC-136 please')).toBe('- [ ] JMC-136 Fix the flaky agent-jobs test')
+  expect(backlogItem(BACKLOG, 'no id here')).toBe('')
+})
+
+test('Approve runs /goal with the Haiku draft plus the fixed template', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  const r = await $.command.run(sg())
+  await e.clock.advance(10)
+  expect(e.logs).toEqual([])
+  expect(e.prompts).toHaveLength(1)
+  expect(e.prompts[0]!.model).toBe('haiku')
+  expect(e.prompts[0]!.effort).toBe('high')
+  expect(e.prompts[0]!.prompt).toContain('Backlog item: - [ ] JMC-136 Fix the flaky agent-jobs test')
+  expect(e.prompts[0]!.prompt).toContain('assistant: The test races on the run ledger.')
+  expect(e.goals).toEqual(['The flaky agent-jobs test passes 20 runs in a row' + TEMPLATE])
+  expect(r.text).toBe('Goal set: The flaky agent-jobs test passes 20 runs in a row')
+})
+
+test('Cancel runs no /goal', async ($, on) => {
+  const e = engine(on, { answers: ['Cancel'] })
+  await $.session.start(START)
+  const r = await $.command.run(sg())
+  await e.clock.advance(10)
+  expect(e.logs).toEqual([])
+  expect(e.goals).toHaveLength(0)
+  expect(r.text).toBe('No goal set.')
+})
+
+test('a correction under Other redrafts, then Approve sets the new draft', async ($, on) => {
+  const e = engine(on, { drafts: ['first draft', 'second draft'], answers: ['also cover the retry path', 'Approve'] })
+  await $.session.start(START)
+  await $.command.run(sg('fix the flaky test'))
+  await e.clock.advance(10)
+  expect(e.logs).toEqual([])
+  expect(e.prompts).toHaveLength(2)
+  expect(e.prompts[1]!.prompt).toContain('Previous draft: first draft')
+  expect(e.prompts[1]!.prompt).toContain('Correction: also cover the retry path')
+  expect(e.goals).toEqual(['second draft' + TEMPLATE])
+})
+
+test('a Haiku failure falls back to the hint plus the template', async ($, on) => {
+  const e = engine(on, { drafts: [null] })
+  await $.session.start(START)
+  await $.command.run(sg('ship the salary form'))
+  await e.clock.advance(10)
+  expect(e.logs).toEqual([])
+  expect(e.asked[0]).toContain('ship the salary form')
+  expect(e.goals).toEqual(['ship the salary form' + TEMPLATE])
+})
+
+test('/sg stop clears the goal', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  const r = await $.command.run(sg('stop'))
+  await e.clock.advance(10)
+  expect(e.logs).toEqual([])
+  expect(e.goals).toEqual(['clear'])
+  expect(e.prompts).toHaveLength(0)
+  expect(r.text).toBe('Session goal cleared.')
+})
+
+test('with a goal set, Keep leaves it and drafts nothing', async ($, on) => {
+  const e = engine(on, { answers: ['Keep'] })
+  await $.session.start(START)
+  await $.command.run(run('goal', 'tests pass'))
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  expect(e.logs).toEqual([])
+  expect(e.asked[0]).toContain('tests pass')
+  expect(e.prompts).toHaveLength(0)
+  expect(e.goals).toEqual(['tests pass'])
+})
+
+const PROMPT = { text: 'go with option A', origin: { kind: 'composer' as const }, attachments: [], wait: true }
+
+test('a goal paused on a DECISION question is set again after the answer', async ($, on) => {
+  const e = engine(on, { lastReply: 'DECISION: deploy now or wait for review? I recommend wait.' })
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  await $.prompt.submit(PROMPT)
+  await e.clock.advance(10)
+  const goal = 'The flaky agent-jobs test passes 20 runs in a row' + TEMPLATE
+  expect(e.goals).toEqual([goal, goal])
+  expect(e.logs).toEqual([])
+})
+
+test('after /session-handoff an answer sets no goal again', async ($, on) => {
+  const e = engine(on, { lastReply: 'BLOCKED: needs the API key from Adam.' })
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  await $.tool.call({ tool: 'Skill', skill: 'session-handoff' })
+  await $.prompt.submit(PROMPT)
+  await e.clock.advance(10)
+  expect(e.goals).toHaveLength(1)
+})
+
+test('a plain chat reply without a DECISION or BLOCKED question sets no goal again', async ($, on) => {
+  const e = engine(on, { lastReply: 'Working on the retry path now.' })
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  await $.prompt.submit(PROMPT)
+  await e.clock.advance(10)
+  expect(e.goals).toHaveLength(1)
+})

@@ -5,7 +5,7 @@ A mod observes session events and adds commands, status text, or a user interfac
 
 ## What it is
 
-claude-mods is a Claude Code marketplace with six plugins. Each plugin is a mod.
+claude-mods is a Claude Code marketplace with seven plugins. Each plugin is a mod.
 A mod observes session events. It adds commands, status text, or a user interface to the session.
 
 The main features run locally. They do not call a model API or require a cloud account.
@@ -53,7 +53,7 @@ The [mod reference](docs/reference/mods.md) lists each command and its limits.
 
 - [Installation and updates](docs/installation.md)
 - [Usage tutorial](docs/usage.md)
-- [Reference for all six mods](docs/reference/mods.md)
+- [Reference for all seven mods](docs/reference/mods.md)
 - [Architecture and local data](docs/architecture.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [GitHub Wiki](https://github.com/wszaq/claude-mods/wiki)
@@ -103,8 +103,8 @@ See [the reference](docs/reference/mods.md) before you enable an integration.
 
 ## Layout
 
-- `.claude-plugin/marketplace.json`: the marketplace manifest that lists the six plugins.
-- `close-gate/`, `waste-alarm/`, `verify-gate/`, `peer-radar/`, `deliverable-dock/`, `session-panel/`: one plugin each.
+- `.claude-plugin/marketplace.json`: the marketplace manifest that lists the seven plugins.
+- `close-gate/`, `waste-alarm/`, `verify-gate/`, `peer-radar/`, `deliverable-dock/`, `session-panel/`, `session-goal/`: one plugin each.
   Each plugin folder has a plugin manifest, a hooks folder with the source and tests, and a types folder.
   For example, `close-gate/hooks/register.tsx` registers the close-gate band.
 - `docs/`: the canonical documentation. The `docs/wiki/` folder holds the source for the GitHub Wiki.
@@ -120,7 +120,7 @@ Version 2.1.311 passed the repository tests. Tests also passed on Claude Code 2.
 Run these checks from the repository root before and after a change:
 
 ```bash
-for mod in close-gate waste-alarm verify-gate peer-radar deliverable-dock session-panel; do
+for mod in close-gate waste-alarm verify-gate peer-radar deliverable-dock session-panel session-goal; do
   claude plugin validate "$mod" || exit 1
   claude plugin test "$mod" || exit 1
 done

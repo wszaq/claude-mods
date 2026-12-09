@@ -200,3 +200,23 @@ It starts empty after the mod loads, because it counts only tool calls that it s
 
 Canonical source: [docs/reference/mods.md](https://github.com/wszaq/claude-mods/blob/main/docs/reference/mods.md).
 Maintain the repository document first. Copy its updates to this wiki page before publication.
+
+## session-goal
+
+| Command | Result |
+| --- | --- |
+| `/sg [hint]` | Draft a goal, ask for approval, then start `/goal` |
+| `/sg stop` | Clear the goal (`/goal clear`) |
+
+`/session-goal` is an alias of `/sg`.
+Run it after the work has started. Haiku (high effort) reads the newest chat text, about 6,000 characters without tool output.
+It also reads the repository root, the branch, and the `BACKLOG.md` line of an item ID such as `JMC-136` that the hint or the chat names.
+The main conversation gets nothing before the approval.
+
+The dialog offers Approve and Cancel. Type a correction under Other to redraft, three times at most.
+Approve runs `/goal` with the draft plus a fixed done-template: verified by a check that ran, CI green, committed and pushed by the repository rules, plan files synced, no open items, and then `/session-handoff`.
+If Haiku fails, the draft is the hint, or "Finish the work in progress in this session".
+If a goal is already set, `/sg` asks before it replaces it.
+
+A question that only you can answer pauses the goal: the last message names DECISION or BLOCKED, and the handoff does not run.
+Your next typed reply sets the same goal again. After `/session-handoff` runs, a reply sets no goal.

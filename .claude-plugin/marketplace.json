@@ -33,6 +33,11 @@
       "name": "session-panel",
       "source": "./session-panel",
       "description": "Session pane with the task list, files made for you, used connectors, subagent tokens and prices, and mod switches"
+    },
+    {
+      "name": "session-goal",
+      "source": "./session-goal",
+      "description": "/sg drafts a session goal with Haiku from the recent chat, asks for approval, then starts /goal with a fixed done-template"
     }
   ]
 }
