@@ -228,7 +228,9 @@ The dialog offers Approve and Cancel. Type a correction under Other to redraft, 
 Haiku writes one measurable end state: the check that proves it, with its expected result, and one scope limit. It names only commands, files and IDs from the chat, the hint or the backlog line.
 Approve runs `/goal` with the draft plus a fixed done-template: the checks passed, CI green, committed and pushed by the repository rules, plan files synced, no open items, and then `/session-handoff`.
 The `/goal` evaluator reads only the transcript, so the template asks for the command and its output as the evidence for each clause.
-Like the built-in `/goal`, the goal has no turn cap: `/goal` only returns control when Claude stalls. The condition is cut to the 4,000-character limit of `/goal`.
+The goal runs in rounds of 10 turns (the built-in `/goal` has no turn cap). A round ends with a `ROUND CAP:` message that lists what is left.
+After 5 minutes the mod starts the next round, 3 times at most. Then it waits: your next reply starts it again and resets the count. A reply during the pause starts the round at once.
+The condition is cut to the 4,000-character limit of `/goal`.
 If Haiku fails, the draft is the hint or the previous draft. With neither, `/sg` sets no goal.
 If a goal is already set, `/sg` asks before it replaces it.
 

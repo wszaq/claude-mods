@@ -1,5 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
-import { TEMPLATE, GOAL_MAX, RESUME, tail, backlogItem } from './register'
+import { TEMPLATE, GOAL_MAX, RESUME, CAP, MAX_TURNS, PAUSE_MIN, MAX_RESTARTS, tail, backlogItem } from './register'
 
 const START = { cwd: '/work', surface: 'terminal' as const, isInteractive: true }
 const run = (command: string, args = '') => ({ command, args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } })
@@ -233,9 +233,78 @@ test('the condition stays within the /goal limit of 4,000 characters', async ($,
   expect(e.goals[0]!.endsWith(TEMPLATE)).toBe(true)
 })
 
-test('the template asks for transcript evidence and adds no turn cap, as the built-in /goal has none', async () => {
+test('the template asks for transcript evidence and caps each round at 10 turns', async () => {
   expect(TEMPLATE).toContain('the transcript shows the evidence')
-  expect(TEMPLATE).not.toMatch(/\bturns?\b/)
+  expect([MAX_TURNS, PAUSE_MIN, MAX_RESTARTS]).toEqual([10, 5, 3])
+  expect(TEMPLATE).toContain(`after ${MAX_TURNS} turns`)
+  expect(TEMPLATE).toContain(`"${CAP}:"`)
+})
+
+const CAPPED_TURN = { ...TURN, isAborted: false, reason: 'answer' as const, answer: `${CAP}: the retry path still fails.` }
+const MIN = 60_000
+
+test('a capped round starts the next round after 5 minutes, not before', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  await $.turn.complete(CAPPED_TURN)
+  await e.clock.advance(PAUSE_MIN * MIN - 100)
+  expect(e.goals).toHaveLength(1)
+  await e.clock.advance(200)
+  expect(e.goals).toHaveLength(2)
+  expect(e.goals[1]).toBe(e.goals[0])
+  expect(e.logs).toEqual([])
+})
+
+test('after 3 restarts a capped round waits for Adam, and his reply starts it again', async ($, on) => {
+  const e = engine(on, { lastReply: `${CAP}: the retry path still fails.` })
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  for (let i = 0; i < MAX_RESTARTS + 1; i++) {
+    await $.turn.complete(CAPPED_TURN)
+    await e.clock.advance(PAUSE_MIN * MIN + 10)
+  }
+  expect(e.goals).toHaveLength(1 + MAX_RESTARTS)
+  await $.prompt.submit(PROMPT)
+  await e.clock.advance(10)
+  expect(e.goals).toHaveLength(2 + MAX_RESTARTS)
+  await $.turn.complete(CAPPED_TURN) // the restarts count from zero again
+  await e.clock.advance(PAUSE_MIN * MIN + 10)
+  expect(e.goals).toHaveLength(3 + MAX_RESTARTS)
+})
+
+test('a reply during the pause starts the round at once and cancels the timer', async ($, on) => {
+  const e = engine(on, { lastReply: `${CAP}: the retry path still fails.` })
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  await $.turn.complete(CAPPED_TURN)
+  await $.prompt.submit(PROMPT)
+  await e.clock.advance(PAUSE_MIN * MIN + 10)
+  expect(e.goals).toHaveLength(2)
+})
+
+test('/sg stop during the pause starts no next round', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  await $.turn.complete(CAPPED_TURN)
+  await $.command.run(sg('stop'))
+  await e.clock.advance(PAUSE_MIN * MIN + 10)
+  expect(e.goals.slice(1)).toEqual(['clear'])
+})
+
+test('a plain answer without the cap marker starts no next round', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  await $.turn.complete({ ...CAPPED_TURN, answer: 'Tests pass.' })
+  await e.clock.advance(PAUSE_MIN * MIN + 10)
+  expect(e.goals).toHaveLength(1)
 })
 
 test('/goal none clears the goal, so /sg asks no Replace question', async ($, on) => {

@@ -6,6 +6,11 @@ import type { EngineInterface, Register } from 'claude-code'
 
 // The /goal evaluator reads only the transcript and runs no commands (code.claude.com/docs/en/goal),
 // so each clause asks for its evidence there: the command and its output, or why it does not apply.
+// /goal itself has no turn cap; Adam wants rounds of 10 turns, 5 minutes apart, 3 restarts at most.
+export const MAX_TURNS = 10
+export const PAUSE_MIN = 5
+export const MAX_RESTARTS = 3
+export const CAP = 'ROUND CAP'
 export const TEMPLATE =
   ' AND the transcript shows the evidence for each of these, as the command and its output:' +
   ' the check above and every other test or check of the work ran and passed;' +
@@ -16,20 +21,25 @@ export const TEMPLATE =
   ' the session activity log has "## Open items" with none;' +
   ' AND THEN /session-handoff has run.' +
   ' Pause: the goal also counts as met, without the handoff, while the last message asks Adam a DECISION or BLOCKED' +
-  ' question that only he can answer; the session-goal mod sets this goal again after his answer.'
+  ' question that only he can answer; the session-goal mod sets this goal again after his answer.' +
+  ` Round cap: after ${MAX_TURNS} turns, the goal also counts as met when the last message starts with` +
+  ` "${CAP}:" and lists what is left and what failed; the session-goal mod starts the next round of` +
+  ` ${MAX_TURNS} turns after ${PAUSE_MIN} minutes, at most ${MAX_RESTARTS} times, and then waits for Adam.`
 /** The built-in /goal accepts a condition of 4,000 characters at most. */
 export const GOAL_MAX = 4000
 const SUMMARY =
   '+ fixed done-template, each shown by its command output: checks pass, CI green, committed and pushed,' +
   ' plan synced, no open items, then /session-handoff.' +
-  ' It stops for your answer on a DECISION or BLOCKED question.'
+  ` Rounds of ${MAX_TURNS} turns, ${PAUSE_MIN} minutes apart, ${MAX_RESTARTS} restarts at most.` +
+  ' It stops for your answer on a DECISION or BLOCKED question, or after the last round.'
 export const RESUME = 'Resume the work in progress that was stopped before /sg.'
 
 const TAIL_CHARS = 6000
 const ITEM_CHARS = 800
 const MAX_REDRAFTS = 3
 const STOP = /^(stop|clear|off|cancel|reset|none)$/i
-const PAUSE = /\b(DECISION|BLOCKED)\b/
+const PAUSE = /\b(DECISION|BLOCKED|ROUND CAP)\b/
+const CAPPED = /\bROUND CAP:/
 
 const SYSTEM =
   "You write the goal condition for Claude Code's /goal command." +
@@ -114,8 +124,11 @@ export const register: Register = on => {
   let active: string | null = null // the goal set now, by /sg or by hand
   let ours: string | null = null // the goal /sg set, until /session-handoff runs
   let stopped = false // the last main-loop turn was interrupted, often to type /sg
+  let restarts = 0 // automatic rounds started since /sg or Adam's last reply
+  let nextRound: { cancel: () => void } | null = null // the timer of the next round
 
-  const handoffRan = () => { ours = null; active = null }
+  const cancelRound = () => { nextRound?.cancel(); nextRound = null }
+  const handoffRan = () => { ours = null; active = null; cancelRound() }
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -128,7 +141,17 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) stopped = e.reason === 'aborted'
+    if (e.agentId !== undefined) return next(e)
+    stopped = e.reason === 'aborted'
+    // A round ended on its turn cap: start the next one after the pause, while restarts are left.
+    if (ours && !nextRound && restarts < MAX_RESTARTS && CAPPED.test(e.answer)) {
+      restarts++
+      const goal = ours
+      nextRound = $.clock.after(PAUSE_MIN * 60_000, () => {
+        nextRound = null
+        if (ours === goal) goalLater($, goal)
+      })
+    }
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -136,7 +159,7 @@ export const register: Register = on => {
   on('command.run', { command: 'goal' }, async ($, e, next) => {
     const args = e.args.trim()
     active = !args || STOP.test(args) ? null : args
-    if (active !== ours) ours = null
+    if (active !== ours) { ours = null; cancelRound() }
     return next(e)
   }).catch(($, e, next) => next(e)) // never block /goal
 
@@ -150,13 +173,18 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // A goal paused on a question for Adam: his answer sets the same goal again.
+  // A goal paused on a question for Adam, or on a round cap: his answer sets the same goal again
+  // at once, with the restarts counted from zero.
   on('prompt.submit', async ($, e, next) => {
     const r = await next(e)
     if (ours && e.origin.kind === 'composer' && !e.text.trim().startsWith('/')) {
       const rows = await $.session.messages({}).catch(() => [])
       const last = Array.isArray(rows) ? [...rows].reverse().find(row => row.role === 'assistant' && row.text.trim()) : undefined
-      if (last && PAUSE.test(last.text)) goalLater($, ours)
+      if (last && PAUSE.test(last.text)) {
+        cancelRound()
+        restarts = 0
+        goalLater($, ours)
+      }
     }
     return r
   }).catch(($, e, next) => next(e))
@@ -181,6 +209,7 @@ export const register: Register = on => {
 
     if (STOP.test(hint)) {
       ours = active = null
+      cancelRound()
       goalLater($, 'clear')
       return { text: 'Session goal cleared.' }
     }
@@ -203,6 +232,8 @@ export const register: Register = on => {
     goal = goal.slice(0, GOAL_MAX - TEMPLATE.length)
     const condition = goal + TEMPLATE
     stopped = false // /goal starts its own turn
+    cancelRound()
+    restarts = 0
     active = ours = condition
     goalLater($, condition)
     return { text: `Goal set: ${goal}` }
