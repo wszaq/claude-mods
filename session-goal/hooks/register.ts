@@ -6,7 +6,6 @@ import type { EngineInterface, Register } from 'claude-code'
 
 // The /goal evaluator reads only the transcript and runs no commands (code.claude.com/docs/en/goal),
 // so each clause asks for its evidence there: the command and its output, or why it does not apply.
-export const MAX_TURNS = 40
 export const TEMPLATE =
   ' AND the transcript shows the evidence for each of these, as the command and its output:' +
   ' the check above and every other test or check of the work ran and passed;' +
@@ -17,14 +16,13 @@ export const TEMPLATE =
   ' the session activity log has "## Open items" with none;' +
   ' AND THEN /session-handoff has run.' +
   ' Pause: the goal also counts as met, without the handoff, while the last message asks Adam a DECISION or BLOCKED' +
-  ' question that only he can answer; the session-goal mod sets this goal again after his answer.' +
-  ` Bound: after ${MAX_TURNS} turns, stop and ask Adam a BLOCKED question that lists what is left and what failed.`
+  ' question that only he can answer; the session-goal mod sets this goal again after his answer.'
 /** The built-in /goal accepts a condition of 4,000 characters at most. */
 export const GOAL_MAX = 4000
 const SUMMARY =
   '+ fixed done-template, each shown by its command output: checks pass, CI green, committed and pushed,' +
   ' plan synced, no open items, then /session-handoff.' +
-  ` It stops for your answer on a DECISION or BLOCKED question, or after ${MAX_TURNS} turns.`
+  ' It stops for your answer on a DECISION or BLOCKED question.'
 export const RESUME = 'Resume the work in progress that was stopped before /sg.'
 
 const TAIL_CHARS = 6000

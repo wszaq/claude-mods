@@ -1,5 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
-import { TEMPLATE, GOAL_MAX, MAX_TURNS, RESUME, tail, backlogItem } from './register'
+import { TEMPLATE, GOAL_MAX, RESUME, tail, backlogItem } from './register'
 
 const START = { cwd: '/work', surface: 'terminal' as const, isInteractive: true }
 const run = (command: string, args = '') => ({ command, args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } })
@@ -233,10 +233,9 @@ test('the condition stays within the /goal limit of 4,000 characters', async ($,
   expect(e.goals[0]!.endsWith(TEMPLATE)).toBe(true)
 })
 
-test('the template asks for transcript evidence and has a turn bound that pauses on BLOCKED', async () => {
+test('the template asks for transcript evidence and adds no turn cap, as the built-in /goal has none', async () => {
   expect(TEMPLATE).toContain('the transcript shows the evidence')
-  expect(TEMPLATE).toContain(`after ${MAX_TURNS} turns`)
-  expect(TEMPLATE).toMatch(/after \d+ turns, stop and ask Adam a BLOCKED question/)
+  expect(TEMPLATE).not.toMatch(/turns?/)
 })
 
 test('/goal none clears the goal, so /sg asks no Replace question', async ($, on) => {

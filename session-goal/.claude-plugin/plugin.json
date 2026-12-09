@@ -1,6 +1,6 @@
 {
   "name": "session-goal",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "/sg drafts a session goal with Haiku from the recent chat, asks for approval, then starts /goal with a fixed done-template",
   "author": {
     "name": "wszaq"
