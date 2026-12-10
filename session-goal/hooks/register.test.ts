@@ -21,6 +21,8 @@ function engine(on: any, opts: { drafts?: (string | null)[]; answers?: string[];
   on('command.register', ($: any, e: any) => ({ value: { command: e.name } }))
   on('session.start', ($: any, e: any) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: '/work' }))
+  on('session.id', () => ({ value: 'session-1' }))
+  mock.env(on, { HOME: '/home/test' })
   on('session.messages', () => ({ value: [
     { role: 'user', text: 'fix JMC-136 please', toolUses: [] },
     { role: 'assistant', text: '', toolUses: [{ name: 'Bash' }] },
@@ -316,3 +318,86 @@ test('/goal none clears the goal, so /sg asks no Replace question', async ($, on
   await e.clock.advance(10)
   expect(e.asked[0]).toContain('Set this session goal?')
 })
+
+const BAND = {
+  hasSurvey: false, isWorking: false, maxRows: 3, bodyColumns: 80,
+  scroll: { offset: 0, bodyRows: 2 }, view: {},
+}
+const band = ($: any, surface: 'terminal' | 'desktop') => $.ui.mount({ plugin: 'session-goal', surface, component: 'AbovePrompt', props: BAND })
+const SURFACES = ['terminal', 'desktop'] as const
+
+test('no goal shows no band; Approve shows the goal and round 1 of 4 on both surfaces', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  for (const surface of SURFACES) {
+    const ui = await band($, surface)
+    expect(await ui.find({ type: 'Text', text: /goal/ })).toBeUndefined()
+    await ui.unmount()
+  }
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  for (const surface of SURFACES) {
+    const ui = await band($, surface)
+    expect(await ui.find({ type: 'Text', text: /The flaky agent-jobs test passes 20 runs in a row/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /round 1 of 4/ })).toBeDefined()
+    expect(await ui.find({ type: 'Button', text: 'stop goal' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /DONE-TEMPLATE|transcript shows the evidence/ })).toBeUndefined()
+    await ui.unmount()
+  }
+  expect(e.logs).toEqual([])
+})
+
+test('the stop goal button clears the goal like /sg stop and hides the band', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  const ui = await band($, 'terminal')
+  await ui.press({ key: 'stop-goal' })
+  await e.clock.advance(10)
+  expect(e.goals.at(-1)).toBe('clear')
+  await ui.unmount()
+  const again = await band($, 'terminal')
+  expect(await again.find({ type: 'Text', text: /round/ })).toBeUndefined()
+  await again.unmount()
+})
+
+test('a capped round shows the next round time, then round 2 when it starts', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  await $.turn.complete(CAPPED_TURN)
+  let ui = await band($, 'desktop')
+  expect(await ui.find({ type: 'Text', text: /next round at \d\d:\d\d/ })).toBeDefined()
+  await ui.unmount()
+  await e.clock.advance(PAUSE_MIN * MIN + 100)
+  ui = await band($, 'desktop')
+  expect(await ui.find({ type: 'Text', text: /round 2 of 4 · running/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a DECISION question shows waiting on you', async ($, on) => {
+  const e = engine(on, {})
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  await $.turn.complete({ ...TURN, isAborted: false, reason: 'answer' as const, answer: 'DECISION: deploy now or wait?' })
+  const ui = await band($, 'terminal')
+  expect(await ui.find({ type: 'Text', text: /waiting on you/ })).toBeDefined()
+  await ui.unmount()
+})
+
+for (const end of ['handoff', 'none'] as const) {
+  test(`${end === 'handoff' ? '/session-handoff' : '/goal none'} hides the band`, async ($, on) => {
+    const e = engine(on, {})
+    await $.session.start(START)
+    await $.command.run(sg())
+    await e.clock.advance(10)
+    if (end === 'handoff') await $.tool.call({ tool: 'Skill', skill: 'session-handoff' })
+    else await $.command.run(run('goal', 'none'))
+    const ui = await band($, 'terminal')
+    expect(await ui.find({ type: 'Text', text: /round/ })).toBeUndefined()
+    await ui.unmount()
+  })
+}

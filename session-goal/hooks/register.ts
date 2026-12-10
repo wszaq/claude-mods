@@ -1,4 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
+// @ts-ignore: the shared critter copy is plain JavaScript (see its header)
+import { COLOR_DIR, PAL, POSE, bar, card, cardsOn, chatColor, critter, hashColor, parseColor, stack } from './critter.mjs'
 
 // /sg [hint]: Haiku drafts a goal from the recent chat, the person approves it,
 // then the mod runs the built-in /goal with the draft plus the fixed done-template.
@@ -80,6 +82,33 @@ export function clean(text: string): string {
   return text.trim().replace(/^["'`]+|["'`]+$/g, '').replace(/\s+/g, ' ').trim()
 }
 
+const BAND_GOAL_CHARS = 90
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+function hhmm(ms: number): string {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+// The chat's critter color, the same one the other mods' bands use.
+async function chatHex($: EngineInterface): Promise<string> {
+  try {
+    const id = await $.session.id()
+    try {
+      const picked = parseColor(await $.fs.read(`${(await $.env.get('HOME')) ?? ''}${COLOR_DIR}/${id}.json`))
+      if (picked !== null) return chatColor(picked).hex
+    } catch { /* No file: the id's own color. */ }
+    return chatColor(hashColor(id)).hex
+  } catch { return PAL.teal }
+}
+
+function redraw($: EngineInterface) {
+  $.ui.invalidate('ui.render')
+}
+
 async function context($: EngineInterface, hint: string) {
   const cwd = await $.session.cwd()
   const rows = await $.session.messages({}).catch(() => [])
@@ -126,9 +155,12 @@ export const register: Register = on => {
   let stopped = false // the last main-loop turn was interrupted, often to type /sg
   let restarts = 0 // automatic rounds started since /sg or Adam's last reply
   let nextRound: { cancel: () => void } | null = null // the timer of the next round
+  let nextAt = 0 // when the next round starts
+  let shown = '' // the approved draft, without the template: the band shows it
+  let waiting = false // the goal stopped on a question for Adam, or on the last round cap
 
   const cancelRound = () => { nextRound?.cancel(); nextRound = null }
-  const handoffRan = () => { ours = null; active = null; cancelRound() }
+  const endGoal = () => { ours = null; active = null; cancelRound() }
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -147,11 +179,13 @@ export const register: Register = on => {
     if (ours && !nextRound && restarts < MAX_RESTARTS && CAPPED.test(e.answer)) {
       restarts++
       const goal = ours
+      nextAt = (await $.clock.now()) + PAUSE_MIN * 60_000
       nextRound = $.clock.after(PAUSE_MIN * 60_000, () => {
         nextRound = null
         if (ours === goal) goalLater($, goal)
       })
-    }
+    } else if (ours && !nextRound && PAUSE.test(e.answer)) waiting = true
+    if (ours) redraw($)
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -160,16 +194,19 @@ export const register: Register = on => {
     const args = e.args.trim()
     active = !args || STOP.test(args) ? null : args
     if (active !== ours) { ours = null; cancelRound() }
+    waiting = false
+    redraw($)
     return next(e)
   }).catch(($, e, next) => next(e)) // never block /goal
 
   // The handoff ends the goal for good: no resume after it.
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
-    if (/session-handoff/.test(String((e as { skill?: unknown }).skill ?? ''))) handoffRan()
+    if (/session-handoff/.test(String((e as { skill?: unknown }).skill ?? ''))) { endGoal(); redraw($) }
     return next(e)
   }).catch(($, e, next) => next(e))
   on('command.run', { command: 'session-handoff' }, async ($, e, next) => {
-    handoffRan()
+    endGoal()
+    redraw($)
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -188,6 +225,53 @@ export const register: Register = on => {
     }
     return r
   }).catch(($, e, next) => next(e))
+
+  // The band above the prompt, like the other mods' cards: the goal /sg set, its round and its state.
+  // The built-in /goal shows nothing of the rounds, and goal-meter shows the task plan, not these.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const below = await next(e)
+    try {
+      if (!ours || (e.props as { hasSurvey?: boolean })?.hasSurvey) return below
+      const el = $.ui.resolve(e) as any
+      const { Box, Text, Button } = el
+      const hex = await chatHex($)
+      const round = restarts + 1
+      const rounds = MAX_RESTARTS + 1
+      const state = nextRound ? `next round at ${hhmm(nextAt)}` : waiting ? 'waiting on you' : 'running'
+      const tone = nextRound ? 'warning' : waiting ? 'claude' : 'suggestion'
+      const status = `round ${round} of ${rounds} · ${state}`
+      const stop = Button({ key: 'stop-goal', label: 'stop goal', hotkey: 'q', plain: true, onPress: () => { endGoal(); goalLater($, 'clear'); redraw($) } })
+      const pose = waiting || nextRound ? POSE.waiting : POSE.working
+      if (!cardsOn(e, el)) {
+        const left = Box({ flexDirection: 'row', flexShrink: 1, children: [Text({ wrap: 'truncate-end', children: [
+          Text({ color: hex, bold: true, children: ['goal '] }),
+          Text({ children: [clip(shown, BAND_GOAL_CHARS)] }),
+          Text({ color: tone, children: [` │ ${status}`] }),
+        ] })] })
+        const row = Box({ flexDirection: 'row', justifyContent: 'space-between', width: '100%', columnGap: 2, children: [
+          Box({ flexDirection: 'row', columnGap: 1, flexShrink: 1, children: [critter(el, e.surface, hex, pose, 20, 'session goal'), left] }),
+          Box({ flexDirection: 'row', flexShrink: 0, children: [stop] }),
+        ] })
+        return stack(el, row, below, false)
+      }
+      // One bar segment a round: the rounds done, the round now (pulsing while it runs), the rounds left.
+      const segs = Array.from({ length: rounds }, (_, i) =>
+        i < restarts ? { weight: 1, color: 'suggestion', hex: PAL.green }
+          : i === restarts ? { weight: 1, color: tone, hex: nextRound ? PAL.amber : PAL.green, pulse: !waiting && !nextRound }
+            : { weight: 1 })
+      const mine = card(el, hex, [
+        Box({ flexDirection: 'row', columnGap: 1, alignItems: 'center', children: [
+          critter(el, e.surface, hex, pose, 20, 'session goal'),
+          Text({ color: hex, bold: true, children: ['session goal'] }),
+          Text({ color: tone, children: [status] }),
+        ] }),
+        bar(el, e.surface, segs, 24, 1),
+        Text({ dimColor: true, children: [clip(shown, BAND_GOAL_CHARS)] }),
+        Box({ flexDirection: 'row', children: [stop] }),
+      ], 1)
+      return stack(el, mine, below, true)
+    } catch { return below }
+  })
 
   on('command.run', { command: 'sg' }, async ($, e) => {
     const hint = e.args.trim()
@@ -208,9 +292,9 @@ export const register: Register = on => {
     }
 
     if (STOP.test(hint)) {
-      ours = active = null
-      cancelRound()
+      endGoal()
       goalLater($, 'clear')
+      redraw($)
       return { text: 'Session goal cleared.' }
     }
     if (active && (await ask(`A goal is already set:\n\n${active}\n\nReplace it?`, ['Replace', 'Keep'])) !== 'Replace') {
@@ -235,6 +319,9 @@ export const register: Register = on => {
     cancelRound()
     restarts = 0
     active = ours = condition
+    shown = goal
+    waiting = false
+    redraw($)
     goalLater($, condition)
     return { text: `Goal set: ${goal}` }
   })

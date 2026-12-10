@@ -231,6 +231,10 @@ The `/goal` evaluator reads only the transcript, so the template asks for the co
 The goal runs in rounds of 10 turns (the built-in `/goal` has no turn cap). A round ends with a `ROUND CAP:` message that lists what is left.
 After 5 minutes the mod starts the next round, 3 times at most. Then it waits: your next reply starts it again and resets the count. A reply during the pause starts the round at once.
 The condition is cut to the 4,000-character limit of `/goal`.
+While a goal that `/sg` set is on, a band above the prompt shows it next to the other mods' cards.
+The band shows the approved goal without the template, the round (for example `round 2 of 4`), and its state: `running`, `next round at 14:05`, or `waiting on you` after a DECISION, BLOCKED or last `ROUND CAP:` message.
+On Desktop and in a wide terminal the band is a card with one bar segment for each round. In a narrow terminal it is one row.
+The `stop goal` button (key `q` while the band has the focus) does the same as `/sg stop`. The handoff, `/sg stop` and `/goal clear` remove the band.
 If Haiku fails, the draft is the hint or the previous draft. With neither, `/sg` sets no goal.
 If a goal is already set, `/sg` asks before it replaces it.
 
