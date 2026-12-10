@@ -235,6 +235,7 @@ While a goal that `/sg` set is on, a band above the prompt shows it next to the 
 The band shows the approved goal without the template, the round (for example `round 2 of 4`), and its state: `running`, `next round at 14:05`, or `waiting on you` after a DECISION, BLOCKED or last `ROUND CAP:` message.
 On Desktop and in a wide terminal the band is a card with one bar segment for each round. In a narrow terminal it is one row.
 The `stop goal` button (key `q` while the band has the focus) does the same as `/sg stop`. The handoff, `/sg stop` and `/goal clear` remove the band.
+While `/rec` is on, the band leaves out the goal text, because it comes from the chat.
 If Haiku fails, the draft is the hint or the previous draft. With neither, `/sg` sets no goal.
 If a goal is already set, `/sg` asks before it replaces it.
 

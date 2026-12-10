@@ -8,7 +8,7 @@ const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 
 const BACKLOG = '# Backlog\n- [ ] JMC-136 Fix the flaky agent-jobs test\n- [ ] JMC-137 Other item\n'
 
 // The engine beneath the mod: chat rows, repo, BACKLOG.md, Haiku replies, dialog answers, /goal runs.
-function engine(on: any, opts: { drafts?: (string | null)[]; answers?: string[]; lastReply?: string }) {
+function engine(on: any, opts: { drafts?: (string | null)[]; answers?: string[]; lastReply?: string; rec?: boolean }) {
   const prompts: { model: string; effort?: string; prompt: string }[] = []
   const asked: string[] = []
   const goals: string[] = []
@@ -34,7 +34,7 @@ function engine(on: any, opts: { drafts?: (string | null)[]; answers?: string[];
   on('tool.call', { tool: 'Skill' }, () => ({ result: { success: true, commandName: 'session-handoff' } }))
   on('vcs.detect', () => ({ vcs: 'git', root: '/work', mainRoot: null, revision: 'abc', branch: 'main', defaultBranch: 'main', remote: null }))
   on('ui.log', ($: any, e: any) => { logs.push(String(e.text)); return { value: undefined } })
-  on('fs.read', ($: any, e: any) => { reads.push(e.path); return { value: /[\\/]work[\\/]BACKLOG\.md$/.test(e.path) ? BACKLOG : '' } })
+  on('fs.read', ($: any, e: any) => { reads.push(e.path); return { value: /[\\/]work[\\/]BACKLOG\.md$/.test(e.path) ? BACKLOG : opts.rec && /recording\.json$/.test(e.path) ? '{"on":true}' : '' } })
   on('model.complete', ($: any, e: any) => {
     prompts.push({ model: e.model, effort: e.effort, prompt: String(e.prompt) })
     const text = drafts.shift()
@@ -345,6 +345,19 @@ test('no goal shows no band; Approve shows the goal and round 1 of 4 on both sur
     await ui.unmount()
   }
   expect(e.logs).toEqual([])
+})
+
+test('while /rec is on, the band shows the round but not the goal text', async ($, on) => {
+  const e = engine(on, { rec: true })
+  await $.session.start(START)
+  await $.command.run(sg())
+  await e.clock.advance(10)
+  for (const surface of SURFACES) {
+    const ui = await band($, surface)
+    expect(await ui.find({ type: 'Text', text: /round 1 of 4/ })).toBeDefined()
+    expect(JSON.stringify(await ui.drawn())).not.toContain('flaky')
+    await ui.unmount()
+  }
 })
 
 test('the stop goal button clears the goal like /sg stop and hides the band', async ($, on) => {

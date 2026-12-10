@@ -105,6 +105,13 @@ async function chatHex($: EngineInterface): Promise<string> {
   } catch { return PAL.teal }
 }
 
+// While /rec is on, the band leaves out the goal text: it comes from the chat.
+async function recording($: EngineInterface): Promise<boolean> {
+  try {
+    return !!JSON.parse(await $.fs.read(`${(await $.env.get('HOME')) ?? ''}/.claude/mods-data/recording.json`)).on
+  } catch { return false }
+}
+
 function redraw($: EngineInterface) {
   $.ui.invalidate('ui.render')
 }
@@ -235,6 +242,7 @@ export const register: Register = on => {
       const el = $.ui.resolve(e) as any
       const { Box, Text, Button } = el
       const hex = await chatHex($)
+      const goal = (await recording($)) ? '' : clip(shown, BAND_GOAL_CHARS)
       const round = restarts + 1
       const rounds = MAX_RESTARTS + 1
       const state = nextRound ? `next round at ${hhmm(nextAt)}` : waiting ? 'waiting on you' : 'running'
@@ -245,7 +253,7 @@ export const register: Register = on => {
       if (!cardsOn(e, el)) {
         const left = Box({ flexDirection: 'row', flexShrink: 1, children: [Text({ wrap: 'truncate-end', children: [
           Text({ color: hex, bold: true, children: ['goal '] }),
-          Text({ children: [clip(shown, BAND_GOAL_CHARS)] }),
+          Text({ children: [goal] }),
           Text({ color: tone, children: [` │ ${status}`] }),
         ] })] })
         const row = Box({ flexDirection: 'row', justifyContent: 'space-between', width: '100%', columnGap: 2, children: [
@@ -266,7 +274,7 @@ export const register: Register = on => {
           Text({ color: tone, children: [status] }),
         ] }),
         bar(el, e.surface, segs, 24, 1),
-        Text({ dimColor: true, children: [clip(shown, BAND_GOAL_CHARS)] }),
+        ...(goal ? [Text({ dimColor: true, children: [goal] })] : []),
         Box({ flexDirection: 'row', children: [stop] }),
       ], 1)
       return stack(el, mine, below, true)
