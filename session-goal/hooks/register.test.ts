@@ -151,7 +151,7 @@ test('a goal paused on a DECISION question is set again after the answer', async
 })
 
 test('after /session-handoff an answer sets no goal again', async ($, on) => {
-  const e = engine(on, { lastReply: 'BLOCKED: needs the API key from Adam.' })
+  const e = engine(on, { lastReply: 'BLOCKED: needs the API key from the user.' })
   await $.session.start(START)
   await $.command.run(sg())
   await e.clock.advance(10)
@@ -259,7 +259,7 @@ test('a capped round starts the next round after 5 minutes, not before', async (
   expect(e.logs).toEqual([])
 })
 
-test('after 3 restarts a capped round waits for Adam, and his reply starts it again', async ($, on) => {
+test('after 3 restarts a capped round waits for the user, and the reply starts it again', async ($, on) => {
   const e = engine(on, { lastReply: `${CAP}: the retry path still fails.` })
   await $.session.start(START)
   await $.command.run(sg())

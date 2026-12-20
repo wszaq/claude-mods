@@ -8,7 +8,7 @@ import { COLOR_DIR, PAL, POSE, bar, card, cardsOn, chatColor, critter, hashColor
 
 // The /goal evaluator reads only the transcript and runs no commands (code.claude.com/docs/en/goal),
 // so each clause asks for its evidence there: the command and its output, or why it does not apply.
-// /goal itself has no turn cap; Adam wants rounds of 10 turns, 5 minutes apart, 3 restarts at most.
+// /goal itself has no turn cap; rounds run 10 turns, 5 minutes apart, 3 restarts at most.
 export const MAX_TURNS = 10
 export const PAUSE_MIN = 5
 export const MAX_RESTARTS = 3
@@ -22,11 +22,11 @@ export const TEMPLATE =
   ' the planning files are updated and the vault plan check exits 0, or the workspace has none;' +
   ' the session activity log has "## Open items" with none;' +
   ' AND THEN /session-handoff has run.' +
-  ' Pause: the goal also counts as met, without the handoff, while the last message asks Adam a DECISION or BLOCKED' +
-  ' question that only he can answer; the session-goal mod sets this goal again after his answer.' +
+  ' Pause: the goal also counts as met, without the handoff, while the last message asks the user a DECISION or BLOCKED' +
+  ' question that only the user can answer; the session-goal mod sets this goal again after the answer.' +
   ` Round cap: after ${MAX_TURNS} turns, the goal also counts as met when the last message starts with` +
   ` "${CAP}:" and lists what is left and what failed; the session-goal mod starts the next round of` +
-  ` ${MAX_TURNS} turns after ${PAUSE_MIN} minutes, at most ${MAX_RESTARTS} times, and then waits for Adam.`
+  ` ${MAX_TURNS} turns after ${PAUSE_MIN} minutes, at most ${MAX_RESTARTS} times, and then waits for the user.`
 /** The built-in /goal accepts a condition of 4,000 characters at most. */
 export const GOAL_MAX = 4000
 const SUMMARY =
@@ -160,11 +160,11 @@ export const register: Register = on => {
   let active: string | null = null // the goal set now, by /sg or by hand
   let ours: string | null = null // the goal /sg set, until /session-handoff runs
   let stopped = false // the last main-loop turn was interrupted, often to type /sg
-  let restarts = 0 // automatic rounds started since /sg or Adam's last reply
+  let restarts = 0 // automatic rounds started since /sg or the user's last reply
   let nextRound: { cancel: () => void } | null = null // the timer of the next round
   let nextAt = 0 // when the next round starts
   let shown = '' // the approved draft, without the template: the band shows it
-  let waiting = false // the goal stopped on a question for Adam, or on the last round cap
+  let waiting = false // the goal stopped on a question for the user, or on the last round cap
 
   const cancelRound = () => { nextRound?.cancel(); nextRound = null }
   const endGoal = () => { ours = null; active = null; cancelRound() }
@@ -217,7 +217,7 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // A goal paused on a question for Adam, or on a round cap: his answer sets the same goal again
+  // A goal paused on a question for the user, or on a round cap: the answer sets the same goal again
   // at once, with the restarts counted from zero.
   on('prompt.submit', async ($, e, next) => {
     const r = await next(e)

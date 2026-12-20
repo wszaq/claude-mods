@@ -10,6 +10,12 @@ Panes use bordered cards with status marks: ✓ done, ● active or warning, ○
 
 A Desktop chat starts like a `-p` run (`isInteractive` is false). The mods start their background work when the Desktop app connects (`session.attach`). A plain `-p` run stays quiet.
 
+## Personal workflow
+
+`session-goal`, `peer-radar`, `session-panel` and `verify-gate` carry a personal workflow by design.
+They reflect the author's own tools and conventions. For example, the done-template of `session-goal` names the `/session-handoff` skill, and `peer-radar` reads `~/.claude/hooks/session-register.py`.
+Treat them as a working example. Change the text and checks in the source to match your own workflow. The mods have no plugin options for this.
+
 ## close-gate
 
 | Command | Result |

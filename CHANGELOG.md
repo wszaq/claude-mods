@@ -1,5 +1,9 @@
 # Changelog
 
+## session-goal 0.4.2
+
+The done-template and the code comments say "the user" in place of a personal name. The goal text that `/sg` sends to `/goal` now reads the same for every user.
+
 ## verify-gate 0.1.11
 
 Changed default: verify-gate no longer runs a repository's check on its own in a repository that you have not trusted.
