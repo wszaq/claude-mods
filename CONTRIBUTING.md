@@ -18,6 +18,9 @@ Run the validation and test commands from the README before a change.
 Add a regression test before a bug fix. Confirm that it fails for the expected reason.
 Run the same checks after the change.
 
+Run `scripts/check-shared-copies.sh` too. It checks that `critter.mjs` and `look.tsx` are identical in every mod that has them.
+Edit the copy in `close-gate/hooks/` first, then copy it to the other mods.
+
 The suite uses fixed inputs and scripted assertions. The checks do not need a model judge.
 
 ## Source and documentation
