@@ -147,6 +147,32 @@ test('off stops automatic runs', async ($, on) => {
   expect(kit.spawned).toHaveLength(1)
 })
 
+test('off clears the running band of a check in flight', async ($, on) => {
+  const kit = fixture(on, { '/repo/package.json': JSON.stringify({ scripts: { test: 'node test.js' } }) }, 0, true)
+  const ui = await $.ui.mount({ plugin: 'verify-gate', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  await editAndFinish($, kit.clock, '/repo/a.ts')
+  expect((await ui.find({ type: 'Text', text: /verify-gate:/ }))?.text).toContain('running')
+  await $.command.run({ command: 'verify-gate', args: 'off' } as any)
+  expect(await ui.find({ type: 'Text', text: /verify-gate:/ })).toBeUndefined()
+  kit.releaseProcess()
+  await kit.clock.advance(0)
+  expect(await ui.find({ type: 'Text', text: /verify-gate:/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a newer run with no check clears the running band of the run it replaced', async ($, on) => {
+  const kit = fixture(on, { '/repo/.claude/verify.json': JSON.stringify({ command: ['make', 'check'], match: ['*.ts'] }) }, 0, true)
+  const ui = await $.ui.mount({ plugin: 'verify-gate', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  await editAndFinish($, kit.clock, '/repo/a.ts')
+  expect((await ui.find({ type: 'Text', text: /verify-gate:/ }))?.text).toContain('running')
+  await editAndFinish($, kit.clock, '/repo/notes.txt')
+  expect(await ui.find({ type: 'Text', text: /verify-gate:/ })).toBeUndefined()
+  kit.releaseProcess()
+  await kit.clock.advance(0)
+  expect(await ui.find({ type: 'Text', text: /verify-gate:/ })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('Markdown advisory shows only the flag count', async ($, on) => {
   const kit = fixture(on, { '/home/test/.claude/skills/plain-language/plain-check.py': '' })
   await $.session.start({ cwd: ROOT, surface: null, isInteractive: true })

@@ -78,23 +78,29 @@ async function chatHex($: EngineInterface): Promise<string> {
 let cwd = ''
 let home = ''
 let platform = ''
-const active = new Map<string, { cancel: () => void }>()
+const active = new Map<string, { cancel: () => void; name?: string }>()
+
+// A cancelled run leaves no result, so the band must not keep showing its check as running.
+async function clearRunning($: EngineInterface, name: string | undefined): Promise<void> {
+  if (name) await update($, view, old => old?.kind === 'running' && old.name === name ? null : old)
+}
 
 async function run($: EngineInterface, root: string, files: string[], manual = false, advisoryOnly = false): Promise<void> {
   const prior = active.get(root)
   prior?.cancel()
   let cancelled = false
-  const current = { cancel: () => { cancelled = true } }
+  const current: { cancel: () => void; name?: string } = { cancel: () => { cancelled = true } }
   active.set(root, current)
-  if (!(await read($, enabled))) { active.delete(root); return }
+  if (!(await read($, enabled))) { active.delete(root); await clearRunning($, prior?.name); return }
 
   let check: Check | null
-  try { check = advisoryOnly ? null : await choose($, root, files, manual) } catch { active.delete(root); return }
+  try { check = advisoryOnly ? null : await choose($, root, files, manual) } catch { active.delete(root); await clearRunning($, prior?.name); return }
   if (cancelled) return
   const markdown = files.filter(file => file.endsWith('.md'))
-  if (!check && (!markdown.length || !home)) { active.delete(root); return }
+  if (!check && (!markdown.length || !home)) { active.delete(root); await clearRunning($, prior?.name); return }
 
   if (check) {
+    current.name = check.name
     await update($, view, () => ({ kind: 'running', name: check!.name, exitCode: 0, output: '', at: 0 }))
     const stream = $.process.spawn({ argv: check.argv, cwd: check.cwd })
     let stopped = false
@@ -224,8 +230,9 @@ export const register: Register = on => {
     const arg = e.args.trim()
     if (arg === 'off') {
       await update($, enabled, () => false)
-      for (const run of active.values()) run.cancel()
+      const running = [...active.values()]
       active.clear()
+      for (const run of running) { run.cancel(); await clearRunning($, run.name) }
       return { text: 'verify-gate: off' }
     }
     if (arg === 'on') { await update($, enabled, () => true); return { text: 'verify-gate: on' } }
