@@ -12,10 +12,20 @@ A Desktop chat starts like a `-p` run (`isInteractive` is false). The mods start
 
 ## close-gate
 
-`/closeok` shows cached facts. The `mcp__close-gate__running_state` tool returns the same facts.
+| Command | Result |
+| --- | --- |
+| `/closeok` | Show the cached facts as text |
+| `/closeok tips` | Open the pane with tips and facts |
+| `/closeok dismiss` | Dismiss the current band items |
+
+The `mcp__close-gate__running_state` tool returns the same facts as `/closeok`.
 The collector reads Git status, extra worktrees, listening ports, and optional session records every 60 seconds.
 The port list is machine-wide and includes at most five recognized development processes.
-The band appears when one of its counts is nonzero. Hide uses hotkey `x`.
+The band appears when one of its counts is nonzero. The tips button uses `c`. Dismiss uses `x`.
+Dismiss hides each kind of fact that the band shows now (changed, unpushed, behind, worktrees, each port, open items) for this session.
+A dismissed kind stays hidden when its count changes. It shows again when it clears and comes back. A new kind shows the band again.
+Dismiss changes only the band and the footer. The tool, `/closeok`, and close prompts still get all facts.
+The pane has two cards: Tips and Close facts. Each card opens or closes with its title, and keeps that state across sessions.
 
 If present, claim files use `~/.claude/session-claims/<session-id>.json` and the matching Markdown file.
 The mod counts every `- [ ] ` line in that Markdown file.
@@ -172,9 +182,15 @@ The pane has five cards. Each card opens or closes with its title, and keeps tha
 - **Used** shows one chip for each MCP server, skill, Web search, and Web fetch that the session used.
   The card does not show app servers (`ccd_*`) or servers that have an ID as their name.
 
-- **Subagents** shows one row for each Agent call with its description, model, tokens, time, and price.
-  A bar compares its tokens with the largest agent. A background agent shows "running"
-  until its turn ends.
+- **Subagents** shows one row for each Agent call with its description and model.
+  The first line of the card shows the rows that are done, the tokens of all rows, and
+  the total price when every row has a price.
+  While an agent runs, its critter walks along a track to a checkered finish line, and the
+  row shows "running" and the tokens so far. An agent has no known total, so the position
+  shows its time: it moves fast at first, then slower, and it reaches the line only when
+  the agent is done. The terminal draws the track as dots.
+  When the agent is done, the track changes to a KPI: the critter at the flag, then the tokens,
+  the time, and the price in bold.
   The tokens and the price are sums over all the model calls of that agent. The tokens include
   input, output, cache read, and cache write tokens. The Agent result gives the tokens of the last
   call only, so the card does not use that number.
@@ -195,11 +211,6 @@ The pane has five cards. Each card opens or closes with its title, and keeps tha
 
 The pane shows only the current session. It does not read other sessions or the transcript file.
 It starts empty after the mod loads, because it counts only tool calls that it sees.
-
----
-
-Canonical source: [docs/reference/mods.md](https://github.com/wszaq/claude-mods/blob/main/docs/reference/mods.md).
-Maintain the repository document first. Copy its updates to this wiki page before publication.
 
 ## session-goal
 
@@ -231,3 +242,8 @@ If a goal is already set, `/sg` asks before it replaces it.
 A question that only you can answer pauses the goal: the last message names DECISION or BLOCKED, and the handoff does not run.
 Your next typed reply sets the same goal again. After `/session-handoff` runs, a reply sets no goal.
 If you stopped a turn to type `/sg` and then end it without a new goal (Cancel, Keep, or a failed draft), the mod resumes the stopped work.
+
+---
+
+Canonical source: [docs/reference/mods.md](https://github.com/wszaq/claude-mods/blob/main/docs/reference/mods.md).
+Maintain the repository document first. Copy its updates to this wiki page before publication.
