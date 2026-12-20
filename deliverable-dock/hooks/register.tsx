@@ -40,6 +40,12 @@ async function open($: EngineInterface, opener: string, path: string) {
   if (result.exitCode !== 0) throw new Error('Could not open deliverable')
 }
 
+// A button press has no caller to catch: show the failure as a toast.
+async function attempt($: EngineInterface, action: () => Promise<unknown>) {
+  try { await action() }
+  catch (error) { $.ui.toast(error instanceof Error ? error.message : 'Action failed') }
+}
+
 async function ship($: EngineInterface, home: string, opener: string, item: Deliverable) {
   const downloads = `${home}/Downloads`
   const { name } = pathParts(item.path)
@@ -94,7 +100,9 @@ export const register: Register = (on, options) => {
     const live = e.isInteractive !== false || (await $.session.surfaces().catch(() => [])).some(surface => surface !== 'terminal')
     interactive = live
     cwd = e.cwd
-    await $.command.register({ name: 'ship', description: 'Copy a deliverable to Downloads and open it' })
+    try {
+      await $.command.register({ name: 'ship', description: 'Copy a deliverable to Downloads and open it' })
+    } catch { /* A refused registration must not stop session start. */ }
     if (!live) return next(e)
     const found = await detect($)
     home = found.home
@@ -178,7 +186,7 @@ export const register: Register = (on, options) => {
       const item = (await read($, files)).find(one => one.path === path)
       if (!item) return below
       const hex = await chatHex($)
-      const mine = critterCard(kit, hex, [<Box key="deliverable-dock" columnGap={2}>{critter(kit, e.surface, hex, POSE.done, 20, 'deliverable-dock')}<Text>{pathParts(path).name} </Text><Box flexShrink={0} columnGap={2}><Button key="ship" label="ship" hotkey="s" plain onPress={() => ship($, home, opener, item)} /><Button key="open" label="open" hotkey="o" plain onPress={() => open($, opener, path)} /><Button key="dismiss" label="dismiss" hotkey="n" plain onPress={() => update($, band, current => current === path ? null : current)} /></Box></Box>], 1)
+      const mine = critterCard(kit, hex, [<Box key="deliverable-dock" columnGap={2}>{critter(kit, e.surface, hex, POSE.done, 20, 'deliverable-dock')}<Text>{pathParts(path).name} </Text><Box flexShrink={0} columnGap={2}><Button key="ship" label="ship" hotkey="s" plain onPress={() => attempt($, () => ship($, home, opener, item))} /><Button key="open" label="open" hotkey="o" plain onPress={() => attempt($, () => open($, opener, path))} /><Button key="dismiss" label="dismiss" hotkey="n" plain onPress={() => update($, band, current => current === path ? null : current)} /></Box></Box>], 1)
       return stack(kit, mine, below, cardsOn(e, kit))
     } catch { return next(e) }
   })
@@ -204,10 +212,10 @@ export const register: Register = (on, options) => {
         <Text>{mark(kit, 'done')} {name}</Text>
         <Text dimColor>{folder} · {age}s ago</Text>
         <Box columnGap={2}>
-          <Button key={`open-${index}`} label="Open" plain onPress={() => open($, opener, item.path)} />
+          <Button key={`open-${index}`} label="Open" plain onPress={() => attempt($, () => open($, opener, item.path))} />
           <Button key={`reveal-${index}`} label="Reveal" plain onPress={() => $.process.run(opener === 'open' ? ['open', '-R', item.path] : ['xdg-open', folder])} />
           <Button key={`copy-${index}`} label="Copy path" plain onPress={() => $.ui.copy({ text: item.path, surface: e.surface })} />
-          <Button key={`ship-${index}`} label="Ship" plain onPress={() => ship($, home, opener, item)} />
+          <Button key={`ship-${index}`} label="Ship" plain onPress={() => attempt($, () => ship($, home, opener, item))} />
         </Box>
       </Box>
     }))

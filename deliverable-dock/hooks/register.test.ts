@@ -244,3 +244,39 @@ test('footer adds a deliverable only while its band is active', async ($, on) =>
   await $.ui.mount({ plugin: 'deliverable-dock', surface: 'desktop', component: 'SessionMode', props: { modes: ['earlier'] } as any })
   expect(modes).toEqual(['earlier'])
 })
+
+// Claude Code refuses a mod that registers a built-in's name: session start must still go on and detect the opener.
+test('session start still detects the opener when command.register is refused', async ($, on) => {
+  const clock = mock.clock(on, { now: 200000 })
+  mock.env(on, { HOME: '/home/user' })
+  let uname = 0
+  on('process.run', ($, e) => { if (e.argv[0] === 'uname') uname++; return { value: { exitCode: 0, stdout: e.argv[0] === 'uname' ? 'Linux\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
+  on('command.register', () => { throw new Error('a built-in name') })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  await $.session.start(START)
+  await clock.settle()
+  expect(uname).toBe(1)
+})
+
+test('a failed ship or open from a button shows a toast and does not reject', async ($, on) => {
+  mock.clock(on)
+  mock.env(on, { HOME: '/home/user' })
+  const toasts: string[] = []
+  on('ui.toast', ($, e) => { toasts.push(String(e.message ?? e.text)); return { value: undefined } })
+  on('process.run', ($, e) => ({ value: { exitCode: e.argv[0] === 'uname' ? 0 : 1, stdout: e.argv[0] === 'uname' ? 'Darwin\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('fs.exists', ($, e) => ({ value: e.path === '/home/user/Downloads' }))
+  on('fs.read', () => ({ value: '' }))
+  on('session.id', () => ({ value: 'session-1' }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('tool.call', { tool: 'Write' }, ($, e) => ({ result: { type: 'create', filePath: e.file_path, content: e.content, structuredPatch: [], originalFile: null } }))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => $.ui.resolve(e).Text({ children: 'MARKER' }))
+  const props = { hasSurvey: false, isWorking: false, maxRows: 3, bodyColumns: 80, scroll: { offset: 0, bodyRows: 3 }, view: {} }
+  const ui = await $.ui.mount({ plugin: 'deliverable-dock', surface: 'terminal', component: 'AbovePrompt', props })
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Write', file_path: '/work/a.pdf', content: '' })
+  await ui.press({ key: 'open' })
+  expect(toasts).toEqual(['Could not open deliverable'])
+  await ui.press({ key: 'ship' })
+  expect(toasts).toEqual(['Could not open deliverable', 'Could not copy deliverable'])
+})
