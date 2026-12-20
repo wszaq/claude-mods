@@ -119,14 +119,14 @@ See [the reference](docs/reference/mods.md) before you enable an integration.
 The current source branch receives security fixes.
 Version 2.1.311 passed the repository tests. Tests also passed on Claude Code 2.1.295.
 
-Run these checks from the repository root before and after a change:
+Run this from the repository root before and after a change:
 
 ```bash
-for mod in close-gate waste-alarm verify-gate peer-radar deliverable-dock session-panel session-goal; do
-  claude plugin validate "$mod" || exit 1
-  claude plugin test "$mod" || exit 1
-done
+scripts/check-all.sh
 ```
+
+It runs `claude plugin validate` and `claude plugin test` for every mod, then `scripts/check-shared-copies.sh`.
+Exit code 0 means that all checks passed. `scripts/check-all.sh --help` lists the exit codes.
 
 The source code uses the [MIT license](LICENSE). Claude Code remains a separate product.
 To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, read [SECURITY.md](SECURITY.md).
