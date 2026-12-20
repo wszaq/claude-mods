@@ -294,3 +294,22 @@ test('peer rows and a failed claims listing use the hash color of the short id',
     await ui.unmount()
   }
 })
+
+// Claude Code refuses a mod that registers a built-in's name: session start must still go on and start collecting.
+test('session start still collects when command.register is refused', { options: { peerHost: 'off' } }, async ($, on) => {
+  const clock = mock.clock(on, { now: 600000 })
+  mock.store(on)
+  mock.env(on, { HOME: '/Users/test' })
+  let lists = 0
+  on('process.run', ($, e) => {
+    if (e.argv.includes('--list')) lists++
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('fs.exists', () => ({ value: true }))
+  on('command.register', () => { throw new Error('a built-in name') })
+  on('ui.status', () => ({ value: undefined }))
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await clock.advance(5000)
+  expect(lists > 0).toBe(true)
+})

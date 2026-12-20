@@ -142,8 +142,10 @@ export const register: Register = (on, options) => {
   const runtime: Runtime = { running: false, started: false, platform: '', host: '', peerHost: '', repos: [] }
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'radar', description: 'Show peer sessions and sync health' })
-    await $.command.register({ name: 'relay', description: 'Relay text to a local or peer session', argumentHint: '<short-id> <text>' })
+    try {
+      await $.command.register({ name: 'radar', description: 'Show peer sessions and sync health' })
+      await $.command.register({ name: 'relay', description: 'Relay text to a local or peer session', argumentHint: '<short-id> <text>' })
+    } catch { /* A refused registration must not stop session start. */ }
     // The desktop app drives the engine through the SDK: isInteractive is false there, so a surface also counts.
     if (e.isInteractive !== false || (await $.session.surfaces().catch(() => [])).some(surface => surface !== 'terminal')) await startUp($, runtime, options)
     return next(e)
