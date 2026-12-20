@@ -14,13 +14,15 @@ const PANE = {
 let hold: Promise<void> | undefined
 let reached: (() => void) | undefined
 let statuses = 0
+let refuse = false
 
 function base(on: Parameters<typeof mock.clock>[0]) {
   hold = undefined
   reached = undefined
   statuses = 0
+  refuse = false
   on('tool.register', ($, e) => ({ value: { tool: `mcp__close-gate__${e.name}` } }))
-  on('command.register', async ($, e) => { reached?.(); await hold; return { value: { command: e.name } } })
+  on('command.register', async ($, e) => { if (refuse) throw new Error('a built-in name'); reached?.(); await hold; return { value: { command: e.name } } })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => $.ui.resolve(e).Text({ children: 'MARKER' }))
   on('prompt.submit', ($, e) => ({ text: e.text, context: e.context }))
@@ -302,4 +304,13 @@ test('parsers count git files, ports and open items', () => {
   expect(parseLsof('COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nnode 100 me 20u IPv4 1 0t0 TCP *:3000 (LISTEN)\npython3 2 me 3u IPv6 2 0t0 TCP [::1]:8000 (LISTEN)\nChrome 3 me 4u IPv4 3 0t0 TCP *:9000 (LISTEN)\n')).toEqual(['node:3000', 'python3:8000'])
   expect(parseSs('LISTEN 0 128 0.0.0.0:3000 0.0.0.0:* users:(("node",pid=1,fd=9))\n')).toEqual(['node:3000'])
   expect(countOpenItems('- [ ] one\n- [x] done\n - [ ] nested\n- [ ] two\n')).toBe(2)
+})
+
+// Claude Code refuses a mod that registers a built-in's name: session start must still go on and collect.
+test('session start still collects when command.register is refused', async ($, on) => {
+  const clock = world(on, '## main\n M a\n')
+  refuse = true
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(statuses > 0).toBe(true)
 })

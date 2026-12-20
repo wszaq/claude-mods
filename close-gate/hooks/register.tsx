@@ -167,12 +167,14 @@ export const register: Register = on => {
     // The desktop app drives the engine through the SDK: isInteractive is false there, so a surface also counts.
     const live = e.isInteractive !== false || (await $.session.surfaces().catch(() => [])).some(surface => surface !== 'terminal')
     interactive = live
-    await $.tool.register({
-      name: 'running_state',
-      description: 'Running state of this session for a handoff or a close check: uncommitted and unpushed git changes, worktrees, listening dev ports, the session claim and open items. Call this instead of running git, ps or lsof by hand.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    })
-    await $.command.register({ name: 'closeok', description: 'Show the cached close check, its tips pane, or dismiss the band.', argumentHint: '[tips|dismiss]' })
+    try {
+      await $.tool.register({
+        name: 'running_state',
+        description: 'Running state of this session for a handoff or a close check: uncommitted and unpushed git changes, worktrees, listening dev ports, the session claim and open items. Call this instead of running git, ps or lsof by hand.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      })
+      await $.command.register({ name: 'closeok', description: 'Show the cached close check, its tips pane, or dismiss the band.', argumentHint: '[tips|dismiss]' })
+    } catch { /* A refused registration must not stop session start. */ }
     if (!live) return next(e)
 
     await startCollecting($, state)
