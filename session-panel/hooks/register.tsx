@@ -215,7 +215,9 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     cwd = e.cwd
     home = (await $.env.get('HOME').catch(() => undefined)) ?? ''
-    await $.command.register({ name: 'session-panel', description: 'Show the Session pane', argumentHint: '[close]' })
+    try {
+      await $.command.register({ name: 'session-panel', description: 'Show the Session pane', argumentHint: '[close]' })
+    } catch { /* A refused registration must not stop session start. */ }
     const saved = (await $.store.get('collapsed').catch(() => undefined)) as Collapsed | undefined
     if (saved) await update($, collapsed, () => ({ ...OPEN, ...saved }))
     await loadMods($).catch(() => undefined)
@@ -251,12 +253,12 @@ export const register: Register = on => {
         name: String(args.description || args.subagent_type || 'agent'),
         model: String(args.model ?? ''),
         ms: 0,
-        startedAt: Date.now(),
+        startedAt: await $.clock.now(),
         isDone: false,
       }
       await update($, agents, list => [...list, row].slice(-50)).catch(() => undefined)
     }
-    const startedAt = Date.now()
+    const startedAt = await $.clock.now()
     const ran = await next(e)
     if (isAgent) {
       // A background agent answers at once without totals; its turn.complete marks it done later.
@@ -349,11 +351,12 @@ export const register: Register = on => {
     const agentId = e.agentId
     const usage = e.usage
     if (agentId) {
+      const now = await $.clock.now()
       await update($, agents, list =>
         list.map(one =>
           one.agentId !== agentId || one.isDone
             ? one
-            : { ...one, model: usage?.model ?? one.model, ms: Date.now() - one.startedAt, isDone: true },
+            : { ...one, model: usage?.model ?? one.model, ms: now - one.startedAt, isDone: true },
         ),
       ).catch(() => undefined)
     }
@@ -366,6 +369,7 @@ export const register: Register = on => {
     const { Box, Text, Button } = elements
     const Svg = 'Svg' in elements ? elements.Svg : undefined
     const shut = await read($, collapsed)
+    const now = await $.clock.now()
 
     const toggle = (card: Card) => async () => {
       const value = await update($, collapsed, now => ({ ...now, [card]: !now[card] }))
@@ -526,7 +530,7 @@ export const register: Register = on => {
               </Box>,
               ...agentList.map(one => {
                 const body = familyColor(one.model)
-                const seconds = Math.max(0, Math.round((Date.now() - one.startedAt) / 1000))
+                const seconds = Math.max(0, Math.round((now - one.startedAt) / 1000))
                 const at = Math.round(along(seconds) * TRACK_CELLS)
                 return (
                   <Box key={`agent-${one.id}`} flexDirection="column" marginBottom={1}>

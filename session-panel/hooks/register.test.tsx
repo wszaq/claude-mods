@@ -1,5 +1,5 @@
 import type { TurnUsage } from 'claude-code'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'session-panel',
@@ -60,6 +60,8 @@ test('the three cards follow the session', async ($, on) => {
   const ran: string[] = []
   const live = new Set(['close-gate'])
   on('command.list', () => ({ value: [...live].map(plugin => ({ name: plugin, description: '', source: 'plugin' as const, plugin })) }))
+  on('clock.sleep', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: Date.now() }))
   on('process.run', (_, e) => {
     ran.push(e.argv.join(' '))
     if (e.argv[2] === 'enable') {
@@ -87,7 +89,6 @@ test('the three cards follow the session', async ($, on) => {
   const enabled: Record<string, boolean> = { 'close-gate@claude-mods': true, 'goal-meter@nateherk-mods': false, 'session-panel@claude-mods': true, 'other@elsewhere': true }
   // settings.read hooks answer the whole settings object; the engine picks the key (2.1.311).
   on('settings.read', () => ({ value: { enabledPlugins: { ...enabled } } }))
-  on('clock.sleep', () => ({ value: undefined }))
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({
@@ -215,6 +216,7 @@ test('the three cards follow the session', async ($, on) => {
 })
 
 test('Outputs lists the files made for the person, not edits or the agent own files', async ($, on) => {
+  mock.clock(on, { now: Date.now() })
   on('command.register', () => ({ value: { command: 'session-panel' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -267,6 +269,7 @@ test('Outputs lists the files made for the person, not edits or the agent own fi
 
 // A worktree session runs inside a hidden folder: only the part below the working folder is tested for hidden names.
 test('Outputs lists new files in a worktree session', async ($, on) => {
+  mock.clock(on, { now: Date.now() })
   on('command.register', () => ({ value: { command: 'session-panel' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -334,6 +337,7 @@ test('/session-panel shows a placed pane again and closes only on request', asyn
 // The chat's critter takes its pose from the task list; each subagent's avatar takes its color from the model family
 // (never a chat color) and its pose from running or done.
 test('the header pose follows the steps and the subagent avatars follow the model family', async ($, on) => {
+  mock.clock(on, { now: Date.now() })
   on('command.register', () => ({ value: { command: 'session-panel' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -409,4 +413,40 @@ test('the pane opens at start on desktop, and in the terminal only on /session-p
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(opened).toEqual(['session', 'session'])
+})
+
+// Claude Code refuses a mod that registers a built-in's name: the pane must still open at session start.
+test('the pane opens at session start when command.register is refused', async ($, on) => {
+  on('command.register', () => { throw new Error('a built-in name') })
+  const opened: string[] = []
+  on('ui.open', (_, e) => {
+    opened.push(e.id)
+    return { value: { isPlaced: true } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.list', () => ({ value: [] }))
+  on('store.get', () => ({ value: undefined }))
+  on('settings.read', () => ({ value: {} }))
+  await $.session.start({ cwd: '/work/proj', surface: 'desktop', isInteractive: true })
+  expect(opened).toEqual(['session'])
+})
+
+// The time of a background agent comes from the engine clock, so a fixed clock gives a fixed time.
+test('a background agent time is measured with the engine clock', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  on('command.register', () => ({ value: { command: 'session-panel' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.list', () => ({ value: [] }))
+  on('store.get', () => ({ value: undefined }))
+  on('settings.read', () => ({ value: {} }))
+  on('tool.call', { tool: 'Agent' }, () => ({ result: { agentId: 'bg1', content: [] } }))
+  on('turn.complete', (_, e) => ({ text: e.answer, reason: 'answer' as const }))
+  await $.session.start({ cwd: '/work/proj', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Agent', description: 'Background scan', prompt: 'x' })
+  await clock.advance(7000)
+  await $.turn.complete({ answer: 'ok', durationMs: 2000, isAborted: false, turnId: 't1', agentId: 'bg1', reason: 'answer', usage: { model: 'claude-haiku-5-5', input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '7s' }))?.text).toBe('7s')
+  await ui.unmount()
 })
