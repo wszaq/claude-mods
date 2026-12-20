@@ -8,7 +8,8 @@ A mod observes session events and adds commands, status text, or a user interfac
 claude-mods is a Claude Code marketplace with seven plugins. Each plugin is a mod.
 A mod observes session events. It adds commands, status text, or a user interface to the session.
 
-The main features run locally. They do not call a model API or require a cloud account.
+The main features run locally. They do not require a cloud account.
+Only `session-goal` starts a model call, through Claude Code, when you run `/sg`.
 Repository checks can run commands and contact services that your project selects.
 
 ## Quick start

@@ -42,8 +42,11 @@ A configured SSH host receives registry commands. A configured repository can co
 Deliverable-dock stores local paths in session state and copies selected files to Downloads.
 Session-panel stores its cards in session state and only the open or closed state of each card in the plugin store.
 It reads the token counts of each subagent model call to show tokens and a price.
+Session-goal sends the newest chat text (about 6,000 characters), the repository root, the branch, and one `BACKLOG.md` line to Claude Code's model call (`$.model.complete`, Haiku) to draft a goal.
+The call uses your session's own access. The mod sends the text only when you run `/sg`.
 
-No mod has its own telemetry endpoint or model API call.
+No mod has its own telemetry endpoint or its own model API client.
+Session-goal is the only mod that starts a model call.
 A project check, SSH command, or optional external tool can have its own network behavior.
 
 ## Limits
