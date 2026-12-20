@@ -3,6 +3,7 @@
   "owner": {
     "name": "wszaq"
   },
+  "description": "Claude Code mods: session bands and panes for close checks, repo verification, peer sessions, deliverables and session goals",
   "plugins": [
     {
       "name": "close-gate",
