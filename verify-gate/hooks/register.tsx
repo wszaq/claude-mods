@@ -11,7 +11,8 @@ const view = atom({ plugin: 'verify-gate', key: 'view' } as const, null as Check
 const lastFailure = atom({ plugin: 'verify-gate', key: 'lastFailure' } as const, null as string | null)
 const logPane = 'verify-gate-log'
 
-type Check = { argv: string[]; cwd: string; name: string; timeoutMs: number }
+// hash is the SHA-256 of the .claude/verify.json text that chose this check, or of '' when the repo has none.
+type Check = { argv: string[]; cwd: string; name: string; timeoutMs: number; hash: string }
 
 const directory = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
 const absolute = (path: string, cwd: string) => path.startsWith('/') ? path : `${cwd}/${path}`
@@ -31,35 +32,55 @@ async function record($: EngineInterface, path: string, cwd: string): Promise<vo
   try { await update($, changed, old => [...new Set([...old, absolute(path, cwd)])]) } catch { /* Observation must not block the edit. */ }
 }
 
+async function digest(text: string): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+// A repo's own check runs on its own after an edit only if the user trusted this Git root with this exact verify.json.
+async function isTrusted($: EngineInterface, root: string, hash: string): Promise<boolean> {
+  try { return ((await $.store.get('trusted')) as Record<string, string> | undefined)?.[root] === hash } catch { return false }
+}
+
+async function trust($: EngineInterface, root: string): Promise<void> {
+  const path = `${root}/.claude/verify.json`
+  const hash = await digest(await $.fs.exists(path) ? await $.fs.read(path) : '')
+  const trusted = ((await $.store.get('trusted')) as Record<string, string> | undefined) ?? {}
+  await $.store.set('trusted', { ...trusted, [root]: hash })
+}
+
 async function choose($: EngineInterface, root: string, files: string[], manual = false): Promise<Check | null> {
   const configPath = `${root}/.claude/verify.json`
+  let hash = await digest('')
   if (await $.fs.exists(configPath)) {
-    const config = JSON.parse(await $.fs.read(configPath)) as { command?: unknown; timeoutSec?: unknown; match?: unknown }
+    const text = await $.fs.read(configPath)
+    hash = await digest(text)
+    const config = JSON.parse(text) as { command?: unknown; timeoutSec?: unknown; match?: unknown }
     if (!Array.isArray(config.command) || !config.command.length || !config.command.every(value => typeof value === 'string')) return null
     const globs = Array.isArray(config.match) && config.match.every(value => typeof value === 'string') ? config.match as string[] : ['**']
     if (!manual && !files.some(file => globs.some(glob => matches(relative(file, root), glob)))) return null
     const seconds = typeof config.timeoutSec === 'number' && config.timeoutSec > 0 ? config.timeoutSec : 120
-    return { argv: config.command as string[], cwd: root, name: (config.command as string[]).join(' '), timeoutMs: Math.min(seconds * 1000, 600000) }
+    return { argv: config.command as string[], cwd: root, name: (config.command as string[]).join(' '), timeoutMs: Math.min(seconds * 1000, 600000), hash }
   }
 
   for (const file of files) {
     const name = file.slice(file.lastIndexOf('/') + 1)
     if (!name.endsWith('.py')) continue
     const test = name.startsWith('test_') ? file : `${directory(file)}/test_${name}`
-    if (await $.fs.exists(test)) return { argv: ['python3', '-I', test], cwd: directory(test), name: test.slice(test.lastIndexOf('/') + 1), timeoutMs: 120000 }
+    if (await $.fs.exists(test)) return { argv: ['python3', '-I', test], cwd: directory(test), name: test.slice(test.lastIndexOf('/') + 1), timeoutMs: 120000, hash }
   }
 
   const packagePath = `${root}/package.json`
   if (await $.fs.exists(packagePath)) {
     const pkg = JSON.parse(await $.fs.read(packagePath)) as { scripts?: { test?: string } }
     const test = pkg.scripts?.test
-    if (test && !test.includes('Error: no test specified')) return { argv: ['npm', 'test', '--silent'], cwd: root, name: 'npm test', timeoutMs: 120000 }
+    if (test && !test.includes('Error: no test specified')) return { argv: ['npm', 'test', '--silent'], cwd: root, name: 'npm test', timeoutMs: 120000, hash }
   }
 
   if (await $.fs.exists(`${root}/pytest.ini`) || await $.fs.exists(`${root}/pyproject.toml`) && (await $.fs.read(`${root}/pyproject.toml`)).includes('[tool.pytest')) {
     // A uv project keeps pytest in its own environment, not in the system python3.
     const runner = await $.fs.exists(`${root}/uv.lock`) ? ['uv', 'run', 'pytest'] : ['python3', '-m', 'pytest']
-    return { argv: [...runner, '-q', '-x'], cwd: root, name: 'pytest', timeoutMs: 120000 }
+    return { argv: [...runner, '-q', '-x'], cwd: root, name: 'pytest', timeoutMs: 120000, hash }
   }
   return null
 }
@@ -96,8 +117,16 @@ async function run($: EngineInterface, root: string, files: string[], manual = f
   let check: Check | null
   try { check = advisoryOnly ? null : await choose($, root, files, manual) } catch { active.delete(root); await clearRunning($, prior?.name); return }
   if (cancelled) return
+  let untrusted = false
+  if (check && !manual && !(await isTrusted($, root, check.hash))) {
+    // Opening a repo must not run its command. Only /verify-gate trust, or a manual /verify-gate, does.
+    check = null
+    untrusted = true
+    const at = await $.clock.now()
+    await update($, view, () => ({ kind: 'untrusted', name: root, exitCode: 0, output: '', at }))
+  }
   const markdown = files.filter(file => file.endsWith('.md'))
-  if (!check && (!markdown.length || !home)) { active.delete(root); await clearRunning($, prior?.name); return }
+  if (!check && !untrusted && (!markdown.length || !home)) { active.delete(root); await clearRunning($, prior?.name); return }
 
   if (check) {
     current.name = check.name
@@ -141,6 +170,7 @@ async function run($: EngineInterface, root: string, files: string[], manual = f
         const flags = report.stdout.split('\n').filter(line => line.trim() && !line.startsWith('-- ')).length
         const label = `${flags} ${flags === 1 ? 'flag' : 'flags'}`
         if (check) await update($, view, old => old?.name === check!.name ? { ...old, flags } : old)
+        else if (untrusted) await update($, view, old => old?.kind === 'untrusted' ? { ...old, flags } : old)
         else {
           const at = await $.clock.now()
           await update($, view, () => ({ kind: 'pass', name: `plain language ${label}`, exitCode: 0, output: label, at }))
@@ -240,7 +270,14 @@ export const register: Register = on => {
       const last = await read($, view)
       return { text: last?.output.split('\n').slice(-60).join('\n') || 'verify-gate: no output' }
     }
-    if (arg) return { text: 'Usage: /verify-gate [on|off|log]' }
+    if (arg === 'trust') {
+      const root = await rootOf($, `${cwd}/.`)
+      if (!root) return { text: 'verify-gate: not in a Git repository' }
+      try { await trust($, root) } catch { return { text: 'verify-gate: could not save the trust' } }
+      await update($, view, old => old?.kind === 'untrusted' ? null : old)
+      return { text: `verify-gate: trusted ${root}. It runs this repo's check after edits until .claude/verify.json changes.` }
+    }
+    if (arg) return { text: 'Usage: /verify-gate [on|off|log|trust]' }
     return { text: await runManual($) }
   })
 
@@ -252,12 +289,13 @@ export const register: Register = on => {
       const { Box, Text, Button } = kit
       const age = last.kind === 'pass' ? ` ${Math.floor(((await $.clock.now()) - last.at) / 1000)}s ago` : ''
       const flags = last.flags === undefined ? '' : ` — ${last.flags} ${last.flags === 1 ? 'flag' : 'flags'}`
-      const label = last.kind === 'running' ? <Text>verify-gate: {mark(kit, 'active')} running… {last.name}</Text>
+      const label = last.kind === 'untrusted' ? <Text>verify-gate: {mark(kit, 'warn')} untrusted: /verify-gate trust{flags}</Text>
+        : last.kind === 'running' ? <Text>verify-gate: {mark(kit, 'active')} running… {last.name}</Text>
         : last.kind === 'pass' ? <Text dimColor>verify-gate: {mark(kit, 'done')} {last.name}{age}{flags}</Text>
         : <Text>verify-gate: {mark(kit, 'fail')} {last.name} exit {last.exitCode}{flags}</Text>
       const below = await next(e)
       const hex = await chatHex($)
-      const pose = last.kind === 'running' ? POSE.working : last.kind === 'pass' ? POSE.done : { acc: ['bang'] }
+      const pose = last.kind === 'running' ? POSE.working : last.kind === 'untrusted' ? POSE.waiting : last.kind === 'pass' ? POSE.done : { acc: ['bang'] }
       const mine = critterCard(kit, hex, [<Box key="verify-gate" columnGap={2}>{critter(kit, e.surface, hex, pose, 20, 'verify-gate')}{label}{last.kind === 'fail' && <Box flexShrink={0} columnGap={2}><Button key="log" label="log" hotkey="l" plain onPress={() => $.ui.open({ id: logPane, title: 'verify-gate log' })} /><Button key="rerun" label="rerun" hotkey="r" plain onPress={() => runManual($)} /></Box>}</Box>], 1)
       return stack(kit, mine, below, cardsOn(e, kit))
     } catch { return next(e) }

@@ -35,7 +35,10 @@ The array is a program and its arguments. It is not a shell expression.
 4. Fix the cause of the failure.
 5. Run `/verify-gate` again.
 
-After a turn edits a matching file, verify-gate schedules the check automatically.
+Run `/verify-gate trust` once in the repository. Until you do, verify-gate does not run the repository's command on its own, and the band shows `untrusted: /verify-gate trust`.
+Trust ends when `.claude/verify.json` changes. Run `/verify-gate trust` again after you review the new file.
+
+After a turn edits a matching file in a trusted repository, verify-gate schedules the check automatically.
 Run `/verify-gate off` to stop automatic checks in the current session.
 Run `/verify-gate on` to enable them again.
 

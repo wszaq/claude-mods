@@ -21,7 +21,7 @@ Git ignores runtime-generated `.claude-plugin/types/` folders.
 ## Events and state
 
 Each module exports `register`. The module registers handlers for session, tool, command, and UI events.
-The mods use runtime atoms for session state. Waste-alarm, peer-radar, and session-panel also use the plugin store.
+The mods use runtime atoms for session state. Waste-alarm, peer-radar, session-panel, and verify-gate also use the plugin store.
 Bands call the next UI handler before they add their own row.
 This lets multiple bands appear together.
 
@@ -37,6 +37,7 @@ Command text can contain private arguments. Treat the local plugin store as priv
 Its optional Token Dashboard database stays under `~/.claude/mods-data/`.
 
 Verify-gate runs project commands and retains recent output in session state.
+It runs a repository's check on its own only after `/verify-gate trust`. The plugin store keeps each trusted Git root and a hash of its `.claude/verify.json`.
 Peer-radar reads boards, repository facts, and optional service logs.
 A configured SSH host receives registry commands. A configured repository can contact its Git remote through fetch.
 Deliverable-dock stores local paths in session state and copies selected files to Downloads.

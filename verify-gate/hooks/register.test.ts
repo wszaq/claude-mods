@@ -3,9 +3,11 @@ import type { On } from 'claude-code'
 
 const ROOT = '/repo'
 const TURN = { answer: '', durationMs: 1, isAborted: false, turnId: 'one', reason: 'answer' as const }
+// The trust store keeps one hash of .claude/verify.json (or of nothing) for each trusted Git root.
+const digest = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(byte => byte.toString(16).padStart(2, '0')).join('')
 const BAND = { hasSurvey: false, isWorking: false, maxRows: 4, bodyColumns: 80, scroll: { top: 0, bodyRows: 4 }, view: {} } as any
 
-function fixture(on: On, files: Record<string, string>, exitCode = 0, delay = false, gitRoot: string | null = ROOT) {
+function fixture(on: On, files: Record<string, string>, exitCode = 0, delay = false, gitRoot: string | null = ROOT, trusted = true) {
   const clock = mock.clock(on, { now: 100000 })
   // A test-side hook instead of mock.session, which the 2.1.292 kit lacks.
   const rows: any[] = []
@@ -14,16 +16,24 @@ function fixture(on: On, files: Record<string, string>, exitCode = 0, delay = fa
   const spawned: string[][] = []
   const runs: { argv: string[]; cwd?: string }[] = []
   let code = exitCode
+  let root = gitRoot
   let output: string | undefined
   let release: (() => void) | undefined
   mock.env(on, { HOME: '/home/test' })
+  const stored = new Map<string, unknown>()
+  let seeded = !trusted
+  on('store.get', async ($, e) => {
+    if (!seeded) { seeded = true; stored.set('trusted', { [gitRoot ?? ROOT]: await digest(files[`${gitRoot ?? ROOT}/.claude/verify.json`] ?? '') }) }
+    return { value: stored.get(e.key) }
+  })
+  on('store.set', ($, e) => { stored.set(e.key, e.value); return { value: undefined } })
   on('fs.exists', ($, e) => ({ value: e.path in files }))
   on('fs.read', ($, e) => ({ value: e.path.includes('/chat-colors/') ? '{"color":1}' : files[e.path] ?? '' }))
   on('process.run', ($, e) => {
     runs.push({ argv: [...e.argv], cwd: e.init?.cwd })
     return { value: {
-      exitCode: e.argv[0] === 'git' && gitRoot === null ? 1 : 0,
-      stdout: e.argv[0] === 'git' ? gitRoot ?? '' : e.argv[1]?.endsWith('plain-check.py') ? 'note.md:1: one flag\n-- summary\n-- 0 over limit\n' : 'Darwin',
+      exitCode: e.argv[0] === 'git' && root === null ? 1 : 0,
+      stdout: e.argv[0] === 'git' ? root ?? '' : e.argv[1]?.endsWith('plain-check.py') ? 'note.md:1: one flag\n-- summary\n-- 0 over limit\n' : 'Darwin',
       stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
     } }
   })
@@ -39,7 +49,7 @@ function fixture(on: On, files: Record<string, string>, exitCode = 0, delay = fa
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('command.run', { command: 'verify-gate' }, () => ({ text: '' }))
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => $.ui.resolve(e).Text({ children: 'MARKER' }))
-  return { clock, session, spawned, runs, setExitCode: (value: number) => { code = value }, setOutput: (value: string | undefined) => { output = value }, releaseProcess: () => release?.() }
+  return { clock, session, spawned, runs, setGitRoot: (value: string | null) => { root = value }, setExitCode: (value: number) => { code = value }, setOutput: (value: string | undefined) => { output = value }, releaseProcess: () => release?.() }
 }
 
 async function editAndFinish($: any, clock: { advance(ms: number): Promise<void> }, file: string) {
@@ -336,4 +346,85 @@ test('registers a command name that is not a built-in', async ($, on) => {
   })
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   expect(names).toEqual(['verify-gate'])
+})
+
+const CONFIG = JSON.stringify({ command: ['make', 'check'] })
+const bandText = async ($: any, surface: 'terminal' | 'desktop' = 'terminal') => {
+  const ui = await $.ui.mount({ plugin: 'verify-gate', surface, component: 'AbovePrompt', props: BAND })
+  const text = (await ui.find({ type: 'Text', text: /verify-gate:/ }))?.text as string | undefined
+  await ui.unmount()
+  return text
+}
+
+test('an untrusted repo does not run its verify.json automatically and the band says how to trust it', async ($, on) => {
+  const kit = fixture(on, { '/repo/.claude/verify.json': CONFIG }, 0, false, ROOT, false)
+  await editAndFinish($, kit.clock, '/repo/a.ts')
+  expect(kit.spawned).toHaveLength(0)
+  expect(await bandText($, 'terminal')).toContain('untrusted: /verify-gate trust')
+  expect(await bandText($, 'desktop')).toContain('untrusted: /verify-gate trust')
+})
+
+for (const [name, files] of [
+  ['npm test', { '/repo/package.json': JSON.stringify({ scripts: { test: 'node test.js' } }) }],
+  ['pytest', { '/repo/pytest.ini': '' }],
+  ['a sibling Python test', { '/repo/test_a.py': '' }],
+] as const) {
+  test(`an untrusted repo does not run the fallback check ${name}`, async ($, on) => {
+    const kit = fixture(on, files, 0, false, ROOT, false)
+    await editAndFinish($, kit.clock, '/repo/a.py')
+    expect(kit.spawned).toHaveLength(0)
+    expect(await bandText($)).toContain('untrusted: /verify-gate trust')
+  })
+}
+
+test('/verify-gate trust trusts the repo once and the automatic check then runs', async ($, on) => {
+  const kit = fixture(on, { '/repo/.claude/verify.json': CONFIG }, 0, false, ROOT, false)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await editAndFinish($, kit.clock, '/repo/a.ts')
+  expect(kit.spawned).toHaveLength(0)
+  const reply = await $.command.run({ command: 'verify-gate', args: 'trust' } as any)
+  expect(reply.text).toContain('trusted')
+  expect(await bandText($)).toBeUndefined()
+  await editAndFinish($, kit.clock, '/repo/a.ts')
+  expect(kit.spawned).toEqual([['make', 'check']])
+  expect(await bandText($)).not.toContain('untrusted')
+})
+
+test('a changed verify.json needs trust again', async ($, on) => {
+  const files: Record<string, string> = { '/repo/.claude/verify.json': CONFIG }
+  const kit = fixture(on, files, 0, false, ROOT, false)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'verify-gate', args: 'trust' } as any)
+  await editAndFinish($, kit.clock, '/repo/a.ts')
+  expect(kit.spawned).toHaveLength(1)
+  files['/repo/.claude/verify.json'] = JSON.stringify({ command: ['sh', '-c', 'echo changed'] })
+  await editAndFinish($, kit.clock, '/repo/a.ts')
+  expect(kit.spawned).toHaveLength(1)
+  expect(await bandText($)).toContain('untrusted: /verify-gate trust')
+})
+
+test('trust is kept for one Git root only', async ($, on) => {
+  const kit = fixture(on, { '/repo/.claude/verify.json': CONFIG, '/other/.claude/verify.json': CONFIG }, 0, false, '/other', false)
+  await $.session.start({ cwd: '/other', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'verify-gate', args: 'trust' } as any)
+  await editAndFinish($, kit.clock, '/other/a.ts')
+  expect(kit.spawned).toHaveLength(1)
+  kit.setGitRoot('/repo')
+  await editAndFinish($, kit.clock, '/repo/a.ts')
+  expect(kit.spawned).toHaveLength(1)
+})
+
+test('a manual /verify-gate still runs in an untrusted repo', async ($, on) => {
+  const kit = fixture(on, { '/repo/.claude/verify.json': CONFIG }, 0, false, ROOT, false)
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await $.command.run({ command: 'verify-gate', args: '' } as any)
+  await kit.clock.advance(0)
+  expect(kit.spawned).toEqual([['make', 'check']])
+})
+
+test('/verify-gate trust outside a Git repo trusts nothing', async ($, on) => {
+  fixture(on, {}, 0, false, null, false)
+  await $.session.start({ cwd: '/loose', surface: 'terminal', isInteractive: true })
+  const reply = await $.command.run({ command: 'verify-gate', args: 'trust' } as any)
+  expect(reply.text).toContain('not in a Git repository')
 })

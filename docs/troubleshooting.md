@@ -39,6 +39,7 @@ Headless sessions do not start automatic UI work.
 ## Verify-gate runs no check
 
 Run `/verify-gate on`. Run `/verify-gate`.
+If the band shows `untrusted: /verify-gate trust`, review `.claude/verify.json`. Then run `/verify-gate trust`.
 Check that the working folder belongs to a Git repository.
 Check `.claude/verify.json` for valid JSON and a nonempty `command` array.
 Check that automatic edits match its `match` list.

@@ -15,7 +15,8 @@ The maintainer will review the report. This project has no guaranteed response t
 ## Trust boundaries
 
 These plugins run processes as your user through Claude Code.
-Verify-gate runs commands selected by your repository.
+Verify-gate runs commands selected by your repository. It runs them on its own only in a repository that you trusted with `/verify-gate trust`.
+The trust holds for one Git root and one exact `.claude/verify.json`. A change to that file ends the trust.
 Peer-radar can contact an explicitly configured SSH host and fetch explicitly configured Git repositories.
 Relay sends a real registry announcement.
 Deliverable-dock copies files to Downloads and opens them only when you select an action.

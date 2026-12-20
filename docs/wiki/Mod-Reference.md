@@ -71,6 +71,13 @@ Each card opens or closes with its title, and keeps that state across sessions.
 | `/verify-gate log` | Show the last 60 output lines |
 | `/verify-gate off` | Disable checks and cancel active checks |
 | `/verify-gate on` | Enable checks |
+| `/verify-gate trust` | Trust the current Git repository to run its check automatically |
+
+A repository must be trusted before its check runs on its own after an edit.
+Run `/verify-gate trust` in the repository to trust it. The mod stores the Git root and a SHA-256 hash of `.claude/verify.json` in the plugin store.
+Trust ends when `.claude/verify.json` changes, or when you add or remove it. Run `/verify-gate trust` again to renew it.
+This rule covers every check, also the `npm test` and `pytest` fallbacks. A repository that is not trusted shows `untrusted: /verify-gate trust` in the band and runs nothing.
+A manual `/verify-gate` runs the check in any repository. The `package.json` and `pytest` configuration are not part of the hash.
 
 The mod records successful Edit, Write, and NotebookEdit paths.
 After a top-level interactive turn, it groups those paths by Git repository.

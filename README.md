@@ -41,12 +41,13 @@ Follow [Installation](docs/installation.md) to install the other mods or update 
 | --- | --- | --- |
 | close-gate | Show Git changes, development ports, and optional session claims | `/closeok [tips\|dismiss]` |
 | waste-alarm | Count repeated shell commands and show optional Token Dashboard tips | `/waste` |
-| verify-gate | Run repository checks after a turn that edits files | `/verify-gate` |
+| verify-gate | Run repository checks after a turn that edits files, in a repository you trusted | `/verify-gate`, `/verify-gate trust` |
 | peer-radar | Show optional local and SSH peer session boards and repository sync state | `/radar`, `/relay` |
 | deliverable-dock | Record output files and copy a selected file to Downloads | `/ship` |
 | session-panel | Show the task list, files made for you, connectors, subagent tokens and prices, and a mod switchboard in one pane | `/session-panel` |
 
 verify-gate runs one repository check after a turn that edits files. See the [mod reference](docs/reference/mods.md) for how it chooses the check.
+Run `/verify-gate trust` once in a repository to let verify-gate run its check on its own. Until then the band shows `untrusted: /verify-gate trust` and nothing runs.
 Run `/verify-gate off` to stop automatic checks in the current session. Run `/verify-gate on` to enable them again.
 
 For a step-by-step tutorial, read the [Usage tutorial](docs/usage.md).

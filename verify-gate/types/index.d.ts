@@ -1,5 +1,5 @@
 export type CheckView = {
-  kind: 'running' | 'pass' | 'fail'
+  kind: 'running' | 'pass' | 'fail' | 'untrusted'
   name: string
   exitCode: number
   output: string
