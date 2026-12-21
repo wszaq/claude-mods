@@ -3,6 +3,7 @@ import type { EngineInterface, Register, RenderChildren, TurnUsage } from 'claud
 
 import type { Agent, Card, Collapsed, Mod, Output, Step, Total } from '../types'
 import { thisChat } from './chat'
+import { absolute, commandFiles } from './files'
 // @ts-ignore: the shared critter copy is plain JavaScript (see its header)
 import { PAL, POSE, card as critterCard, critter, critterSvg } from './critter.mjs'
 
@@ -171,24 +172,6 @@ const isScratch = (path: string) => path.includes('/scratchpad/') || path.starts
 
 // Files a command makes count when they have one of these extensions (deliverable-dock's default list).
 const DOCS = new Set(['.pdf', '.pptx', '.docx', '.xlsx', '.html', '.png', '.jpg', '.mp4', '.mov', '.zip'])
-const extOf = (path: string) => {
-  const name = path.split('/').pop() ?? ''
-  return name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.')).toLowerCase() : ''
-}
-// The words of a command that name a document: `out.pdf`, `--out=out.pdf`, `>out.html`.
-const commandPaths = (command: string) =>
-  (command.match(/"(?:\\.|[^"\\])*"|'[^']*'|[^\s]+/g) ?? [])
-    .map(word => word.replace(/^["']|["']$/g, '').replace(/[;,)]$/, '').replace(/^-[^=]*=|^[<>]+/, ''))
-    .filter(word => DOCS.has(extOf(word)))
-const absolute = (path: string, cwd: string, home: string) => {
-  const full = path.startsWith('~/') ? home + path.slice(1) : path.startsWith('/') ? path : `${cwd}/${path}`
-  const parts: string[] = []
-  for (const part of full.split('/')) {
-    if (part === '..') parts.pop()
-    else if (part && part !== '.') parts.push(part)
-  }
-  return '/' + parts.join('/')
-}
 
 export const register: Register = on => {
   let sessionId = ''
@@ -300,8 +283,7 @@ export const register: Register = on => {
         await record(absolute(args.file_path, cwd, home), true)
       }
       if (e.tool === 'Bash' && !result.backgroundTaskId) {
-        for (const word of commandPaths(String(args.command ?? ''))) {
-          const one = absolute(word, cwd, home)
+        for (const one of commandFiles(String(args.command ?? ''), DOCS, cwd, home)) {
           if (isOwn(one)) continue
           const stat = await $.fs.stat(one).catch(() => undefined)
           if (stat?.kind === 'file' && stat.mtimeMs >= startedAt) await record(one, true)
