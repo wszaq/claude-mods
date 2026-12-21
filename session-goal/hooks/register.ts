@@ -160,12 +160,13 @@ export const register: Register = on => {
   const endGoal = () => { ours = null; active = null; cancelRound() }
 
   on('session.start', async ($, e, next) => {
+    // A refused registration must not stop session start.
     await $.command.register({
       name: 'sg',
       aliases: ['session-goal'],
       description: 'Draft a session goal from the recent chat, approve it, then start /goal (sg stop clears it)',
       argumentHint: '[hint | stop]',
-    })
+    }).catch(() => undefined)
     return next(e)
   })
 

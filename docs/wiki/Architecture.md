@@ -20,6 +20,7 @@ Some mods also carry shared files in `hooks/`. Each mod installs alone, so each 
 - `look.tsx`: the status marks and the bordered cards of a pane.
 - `band.tsx`: the band above the prompt and the footer note. A mod gives the content of its band. `band.tsx` decides if and how it shows.
 - `chat.ts`: the color of a chat.
+- `live.ts`: whether a person can see the session, and the start-up work that waits for that.
 
 `close-gate/hooks/` holds the source copies. `scripts/check-shared-copies.sh` compares the others with them, and `--fix` updates them.
 

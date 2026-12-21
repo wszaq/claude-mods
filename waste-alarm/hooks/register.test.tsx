@@ -295,3 +295,21 @@ test('removes old count keys at session start', async ($, on) => {
   await $.tool.call({ tool: 'Bash', command: 'shared-context save --help' })
   expect(deleted).toHaveLength(2)
 })
+
+// Claude Code refuses a mod that registers a built-in's name: the scans must still start.
+test('session start still scans when command.register is refused', async ($, on) => {
+  const clock = mock.clock(on, { now: new Date(2026, 9, 9, 12).getTime() })
+  mock.store(on)
+  mock.env(on, { HOME: '/home/test' })
+  let scans = 0
+  on('fs.exists', () => ({ value: true }))
+  on('process.run', ($, e) => {
+    if (e.argv.includes('scan')) scans++
+    return { value: processResult(e.argv[0] === 'uname' ? 'Linux\n' : 'Token Dashboard: no suggestions') }
+  })
+  on('command.register', () => { throw new Error('a built-in name') })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/home/test', surface: 'terminal', isInteractive: true })
+  await clock.advance(30000)
+  expect(scans).toBe(1)
+})

@@ -18,7 +18,7 @@ Run `scripts/check-all.sh` before a change. It validates and tests every mod and
 Add a regression test before a bug fix. Confirm that it fails for the expected reason.
 Run the same checks after the change.
 
-`scripts/check-shared-copies.sh` is part of that run. It checks that `critter.mjs`, `look.tsx`, `band.tsx` and `chat.ts` are identical in every mod that has them.
+`scripts/check-shared-copies.sh` is part of that run. It checks that `critter.mjs`, `look.tsx`, `band.tsx`, `chat.ts` and `live.ts` are identical in every mod that has them.
 Edit the copy in `close-gate/hooks/` first, then run `scripts/check-shared-copies.sh --fix` to copy it to the other mods.
 
 The suite uses fixed inputs and scripted assertions. The checks do not need a model judge.

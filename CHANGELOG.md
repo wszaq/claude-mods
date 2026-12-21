@@ -1,5 +1,15 @@
 # Changelog
 
+## Shared live session module: close-gate 0.1.11, deliverable-dock 0.1.10, peer-radar 0.1.9, session-goal 0.4.4, verify-gate 0.1.13, waste-alarm 0.1.9
+
+`hooks/live.ts` decides if a person can see the session and runs the start-up work once. Five mods had their own version of this rule. It also fixes these cases:
+
+- waste-alarm scans for tips and cleans old counts when Claude Code refuses its `/waste` command. Before, a refusal skipped both.
+- In close-gate and peer-radar, one refused registration no longer stops the other one.
+- If the start-up work of peer-radar fails, it runs again when the desktop app connects.
+
+session-goal now guards its `/sg` registration like the other mods.
+
 ## Shared band module: close-gate 0.1.10, deliverable-dock 0.1.9, peer-radar 0.1.8, session-goal 0.4.3, session-panel 0.3.11, verify-gate 0.1.12, waste-alarm 0.1.8
 
 The bands, footer notes and chat colors look the same as before. Their code now sits in two shared files.

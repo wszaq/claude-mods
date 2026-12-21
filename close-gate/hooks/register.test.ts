@@ -1,5 +1,6 @@
 import { test, expect, mock } from 'claude-code/testing'
 import { band } from './band'
+import { attachLive, newLive, startLive } from './live'
 import { countOpenItems, parseGit, parseLsof, parseSs } from './register'
 
 const BAND = {
@@ -333,4 +334,28 @@ test('a survey hides the band without drawing it', async () => {
   let draws = 0
   expect(await drawOnce({ hasSurvey: true }, async () => { draws++; return null })).toEqual({ kept: true, calls: 1 })
   expect(draws).toBe(0)
+})
+
+// The shared live session module, called directly: only `$.session.surfaces` is needed.
+const engineWith = (surfaces: () => Promise<string[]>) => ({ session: { surfaces } }) as any
+
+test('start-up work that fails runs again on the next attach, then no more', async () => {
+  const live = newLive()
+  let runs = 0
+  const work = async () => { runs++; if (runs === 1) throw new Error('not yet') }
+  await startLive(engineWith(async () => []), live, { isInteractive: false }, work)
+  expect([runs, live.isOn]).toEqual([0, false])
+  await attachLive(live, { surface: 'desktop' }, work)
+  expect([runs, live.isOn]).toEqual([1, false])
+  await attachLive(live, { surface: 'desktop' }, work)
+  await attachLive(live, { surface: 'desktop' }, work)
+  expect([runs, live.isOn]).toEqual([2, true])
+})
+
+test('an attach while session start asks for the surfaces begins the work once', async () => {
+  const live = newLive()
+  let runs = 0
+  const work = async () => { runs++ }
+  await startLive(engineWith(async () => { await attachLive(live, { surface: 'desktop' }, work); return ['desktop'] }), live, { isInteractive: false }, work)
+  expect([runs, live.isOn]).toEqual([1, true])
 })

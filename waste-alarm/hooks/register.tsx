@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Tip } from '../types'
 import { band, withNote } from './band'
+import { attachLive, newLive, startLive } from './live'
 import { card, mark } from './look'
 // @ts-ignore: the shared critter copy is plain JavaScript (see its header)
 import { POSE } from './critter.mjs'
@@ -103,27 +104,20 @@ async function startUp($: EngineInterface, state: Scanner, configuredRepo: strin
 }
 
 export const register: Register = (on, options) => {
-  let interactive = true
+  const live = newLive()
   const threshold = Number(options.threshold ?? 10)
   const configuredRepo = String(options.tokenDashboard ?? '')
   const state: Scanner = { running: false }
 
   on('session.start', async ($, e, next) => {
-    // The desktop app drives the engine through the SDK: isInteractive is false there, so a surface also counts.
-    const live = e.isInteractive !== false || (await $.session.surfaces().catch(() => [])).some(surface => surface !== 'terminal')
-    interactive = live
-    try {
-      await $.command.register({ name: 'waste', description: 'Show repeated commands and token tips', argumentHint: '[ignore <command>|dismiss]' })
-      if (live) await startUp($, state, configuredRepo)
-    } catch { /* This observer must not stop session start. */ }
+    await startLive($, live, e, () => startUp($, state, configuredRepo))
+    // A refused registration must not stop session start.
+    await $.command.register({ name: 'waste', description: 'Show repeated commands and token tips', argumentHint: '[ignore <command>|dismiss]' }).catch(() => undefined)
     return next(e)
   })
 
   on('session.attach', async ($, e, next) => {
-    if (e.surface !== 'terminal' && !interactive) {
-      interactive = true
-      await startUp($, state, configuredRepo)
-    }
+    await attachLive(live, e, () => startUp($, state, configuredRepo))
     return next(e)
   })
 
@@ -138,7 +132,7 @@ export const register: Register = (on, options) => {
         const count = (counts[command] ?? 0) + 1
         counts[command] = count
         await $.store.set(key, counts)
-        if (interactive && count >= threshold) {
+        if (live.isOn && count >= threshold) {
           const shownKey = `shown:${today}`
           const shown = (await $.store.get(shownKey) as string[] | undefined) ?? []
           if (!shown.includes(command)) {

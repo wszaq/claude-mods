@@ -24,6 +24,10 @@ _Avoid_: session color, theme
 The small pixel figure in the **chat color**. Its pose shows a state.
 _Avoid_: avatar, mascot
 
+**Live session**:
+A session that a person can see: an interactive terminal, or one that the desktop app is connected to. A `-p` run is not live.
+_Avoid_: interactive session, attached session
+
 **Shared copy**:
 A source file that several **mods** carry in identical form.
 _Avoid_: library, common package
