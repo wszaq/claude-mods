@@ -3,6 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { CheckView } from '../types'
 import { band, withNote } from './band'
+import { attachLive, newLive, startLive } from './live'
 import { card, mark } from './look'
 // @ts-ignore: the shared critter copy is plain JavaScript (see its header)
 import { POSE } from './critter.mjs'
@@ -200,11 +201,10 @@ async function runManual($: EngineInterface): Promise<string> {
 }
 
 export const register: Register = on => {
-  let interactive = true
+  const live = newLive()
   on('session.start', async ($, e, next) => {
-    // The desktop app drives the engine through the SDK: isInteractive is false there, so a surface also counts.
-    interactive = e.isInteractive !== false || (await $.session.surfaces().catch(() => [])).some(surface => surface !== 'terminal')
     cwd = e.cwd
+    await startLive($, live, e)
     try {
       home = await $.env.get('HOME') ?? ''
       platform = (await $.process.run(['uname', '-s'])).stdout.trim()
@@ -213,8 +213,8 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('session.attach', ($, e, next) => {
-    if (e.surface !== 'terminal') interactive = true
+  on('session.attach', async ($, e, next) => {
+    await attachLive(live, e)
     return next(e)
   })
 
@@ -236,7 +236,7 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     try {
-      if (interactive && !e.agentId) {
+      if (live.isOn && !e.agentId) {
         const files = await read($, changed)
         if (files.length) {
           await update($, changed, () => [])

@@ -16,7 +16,7 @@ case "${1:-}" in
 esac
 
 status=0
-for name in critter.mjs look.tsx band.tsx chat.ts; do
+for name in critter.mjs look.tsx band.tsx chat.ts live.ts; do
   source="close-gate/hooks/$name"
   if [ ! -f "$source" ]; then
     echo "missing source: $source" >&2

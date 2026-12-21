@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Facts } from '../types'
 import { band, withNote } from './band'
+import { attachLive, newLive, startLive } from './live'
 import { card, mark } from './look'
 // @ts-ignore: the shared critter copy is plain JavaScript (see its header)
 import { POSE } from './critter.mjs'
@@ -152,31 +153,22 @@ async function startCollecting($: EngineInterface, state: Collector) {
 }
 
 export const register: Register = on => {
-  let interactive = true
+  const live = newLive()
   const state: Collector = { linux: null }
   on('session.start', async ($, e, next) => {
-    // The desktop app drives the engine through the SDK: isInteractive is false there, so a surface also counts.
-    const live = e.isInteractive !== false || (await $.session.surfaces().catch(() => [])).some(surface => surface !== 'terminal')
-    interactive = live
-    try {
-      await $.tool.register({
-        name: 'running_state',
-        description: 'Running state of this session for a handoff or a close check: uncommitted and unpushed git changes, worktrees, listening dev ports, the session claim and open items. Call this instead of running git, ps or lsof by hand.',
-        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-      })
-      await $.command.register({ name: 'closeok', description: 'Show the cached close check, its tips pane, or dismiss the band.', argumentHint: '[tips|dismiss]' })
-    } catch { /* A refused registration must not stop session start. */ }
-    if (!live) return next(e)
-
-    await startCollecting($, state)
+    await startLive($, live, e, () => startCollecting($, state))
+    // A refused registration must not stop session start, nor the other registration.
+    await $.tool.register({
+      name: 'running_state',
+      description: 'Running state of this session for a handoff or a close check: uncommitted and unpushed git changes, worktrees, listening dev ports, the session claim and open items. Call this instead of running git, ps or lsof by hand.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    }).catch(() => undefined)
+    await $.command.register({ name: 'closeok', description: 'Show the cached close check, its tips pane, or dismiss the band.', argumentHint: '[tips|dismiss]' }).catch(() => undefined)
     return next(e)
   })
 
   on('session.attach', async ($, e, next) => {
-    if (e.surface !== 'terminal' && !interactive) {
-      interactive = true
-      await startCollecting($, state)
-    }
+    await attachLive(live, e, () => startCollecting($, state))
     return next(e)
   })
 
@@ -241,7 +233,7 @@ export const register: Register = on => {
   })
 
   on('skill.prompt', { skill: 'session-handoff' }, async ($, e, next) => {
-    if (!interactive) return next(e)
+    if (!live.isOn) return next(e)
     try {
       const result = await next(e)
       return { text: `${result.text}\n${HINT}` }
@@ -249,7 +241,7 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    if (!interactive) return next(e)
+    if (!live.isOn) return next(e)
     try {
       if (!CLOSE.test(e.text)) return next(e)
       const f = await read($, facts)

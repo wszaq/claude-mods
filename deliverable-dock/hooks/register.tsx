@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Deliverable } from '../types'
 import { band as drawBand, withNote } from './band'
+import { attachLive, newLive, startLive } from './live'
 import { card, mark } from './look'
 // @ts-ignore: the shared critter copy is plain JavaScript (see its header)
 import { POSE } from './critter.mjs'
@@ -69,8 +70,7 @@ async function ship($: EngineInterface, home: string, opener: string, item: Deli
   return message
 }
 
-// The home folder and the file opener of a session that has a surface. Session start and a surface that
-// attaches later both call it.
+// The home folder and the file opener of this machine.
 async function detect($: EngineInterface): Promise<{ home: string; opener: string }> {
   const home = (await $.env.get('HOME')) ?? ''
   const platform = await $.process.run(['uname', '-s'])
@@ -84,39 +84,25 @@ export const register: Register = (on, options) => {
   let opener = 'open'
   let pending: string[] = []
   let flushScheduled = false
-  let interactive = true
+  const live = newLive()
 
   on('session.start', async ($, e, next) => {
-    // The desktop app drives the engine through the SDK: isInteractive is false there, so a surface also counts.
-    const live = e.isInteractive !== false || (await $.session.surfaces().catch(() => [])).some(surface => surface !== 'terminal')
-    interactive = live
     cwd = e.cwd
-    try {
-      await $.command.register({ name: 'ship', description: 'Copy a deliverable to Downloads and open it' })
-    } catch { /* A refused registration must not stop session start. */ }
-    if (!live) return next(e)
-    const found = await detect($)
-    home = found.home
-    opener = found.opener
+    await startLive($, live, e, async () => { ({ home, opener } = await detect($)) })
+    // A refused registration must not stop session start.
+    await $.command.register({ name: 'ship', description: 'Copy a deliverable to Downloads and open it' }).catch(() => undefined)
     return next(e)
   })
 
   on('session.attach', async ($, e, next) => {
-    if (e.surface !== 'terminal' && !interactive) {
-      try {
-        const found = await detect($)
-        home = found.home
-        opener = found.opener
-        interactive = true
-      } catch { /* Keep the attach available; the next attach tries again. */ }
-    }
+    await attachLive(live, e, async () => { ({ home, opener } = await detect($)) })
     return next(e)
   })
 
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
     const result = await next(e)
     try {
-      if (interactive && result.deny === undefined && result.isError !== true) {
+      if (live.isOn && result.deny === undefined && result.isError !== true) {
         const path = absolute(e.file_path, cwd, home)
         if (extensions.has(path.slice(path.lastIndexOf('.')).toLowerCase())) await record($, path)
       }
@@ -126,7 +112,7 @@ export const register: Register = (on, options) => {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const result = await next(e)
-    if (interactive && result.deny === undefined && result.isError !== true && !result.result.interrupted && !result.result.backgroundTaskId) {
+    if (live.isOn && result.deny === undefined && result.isError !== true && !result.result.interrupted && !result.result.backgroundTaskId) {
       pending.push(...commandPaths(e.command, extensions).map(path => absolute(path, cwd, home)))
       if (pending.length > 0 && !flushScheduled) {
         flushScheduled = true

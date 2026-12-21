@@ -5,6 +5,7 @@ import { colorOf } from './chat'
 // @ts-ignore: the shared critter copy is plain JavaScript (see its header)
 import { POSE, chatColor, critter, hashColor } from './critter.mjs'
 import { parseBoard, parseCounts, quote, relayTarget, statusText } from './helpers'
+import { attachLive, newLive, startLive } from './live'
 import { card, mark } from './look'
 
 const PANE = 'peer-radar'
@@ -42,7 +43,7 @@ async function localColors($: EngineInterface, home: string, sessions: Session[]
   return colors
 }
 
-type Runtime = { running: boolean; started: boolean; platform: string; host: string; peerHost: string; repos: string[] }
+type Runtime = { running: boolean; hasTimers: boolean; platform: string; host: string; peerHost: string; repos: string[] }
 
 async function collect($: EngineInterface, runtime: Runtime) {
   if (runtime.running) return
@@ -116,40 +117,37 @@ async function collect($: EngineInterface, runtime: Runtime) {
 }
 
 // The start-up work of a session that has a surface: the saved folds, the platform, the options and the
-// collect timers. Session start and a surface that attaches later both call it; it runs once.
+// collect timers, which one mod instance starts once.
 async function startUp($: EngineInterface, runtime: Runtime, options: PluginOptions) {
-  if (runtime.started) return
-  runtime.started = true
-  try {
-    const saved = await $.store.get('collapsed') as Record<string, boolean> | undefined
-    if (saved) await update($, collapsed, () => saved)
-    const os = await run($, ['uname', '-s'])
-    runtime.platform = os.stdout.trim()
-    const home = await $.env.get('HOME')
-    runtime.host = home || ''
-    runtime.peerHost = String(options.peerHost || '')
-    if (runtime.peerHost === 'off' || runtime.peerHost.startsWith('-')) runtime.peerHost = ''
-    runtime.repos = String(options.repos || '').split(',').map(path => path.trim()).filter(Boolean)
-    $.clock.after(5000, () => { void collect($, runtime) })
-    $.clock.every(120000, () => { void collect($, runtime) })
-  } catch { /* Keep session start available. */ }
+  const saved = await $.store.get('collapsed') as Record<string, boolean> | undefined
+  if (saved) await update($, collapsed, () => saved)
+  const os = await run($, ['uname', '-s'])
+  runtime.platform = os.stdout.trim()
+  const home = await $.env.get('HOME')
+  runtime.host = home || ''
+  runtime.peerHost = String(options.peerHost || '')
+  if (runtime.peerHost === 'off' || runtime.peerHost.startsWith('-')) runtime.peerHost = ''
+  runtime.repos = String(options.repos || '').split(',').map(path => path.trim()).filter(Boolean)
+  if (runtime.hasTimers) return
+  runtime.hasTimers = true
+  $.clock.after(5000, () => { void collect($, runtime) })
+  $.clock.every(120000, () => { void collect($, runtime) })
 }
 
 export const register: Register = (on, options) => {
-  const runtime: Runtime = { running: false, started: false, platform: '', host: '', peerHost: '', repos: [] }
+  const live = newLive()
+  const runtime: Runtime = { running: false, hasTimers: false, platform: '', host: '', peerHost: '', repos: [] }
 
   on('session.start', async ($, e, next) => {
-    try {
-      await $.command.register({ name: 'radar', description: 'Show peer sessions and sync health' })
-      await $.command.register({ name: 'relay', description: 'Relay text to a local or peer session', argumentHint: '<short-id> <text>' })
-    } catch { /* A refused registration must not stop session start. */ }
-    // The desktop app drives the engine through the SDK: isInteractive is false there, so a surface also counts.
-    if (e.isInteractive !== false || (await $.session.surfaces().catch(() => [])).some(surface => surface !== 'terminal')) await startUp($, runtime, options)
+    await startLive($, live, e, () => startUp($, runtime, options))
+    // A refused registration must not stop session start, nor the other registration.
+    await $.command.register({ name: 'radar', description: 'Show peer sessions and sync health' }).catch(() => undefined)
+    await $.command.register({ name: 'relay', description: 'Relay text to a local or peer session', argumentHint: '<short-id> <text>' }).catch(() => undefined)
     return next(e)
   })
 
   on('session.attach', async ($, e, next) => {
-    if (e.surface !== 'terminal') await startUp($, runtime, options)
+    await attachLive(live, e, () => startUp($, runtime, options))
     return next(e)
   })
 
