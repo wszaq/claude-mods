@@ -1,8 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Facts } from '../types'
+import { band, withNote } from './band'
 import { card, mark } from './look'
-import { COLOR_DIR, POSE, card as critterCard, cardsOn, chatColor, critter, hashColor, parseColor, stack } from './critter.mjs'
+// @ts-ignore: the shared critter copy is plain JavaScript (see its header)
+import { POSE } from './critter.mjs'
 
 const facts = atom({ plugin: 'close-gate', key: 'facts' } as const, null)
 const dismissed = atom({ plugin: 'close-gate', key: 'dismissed' } as const, [] as string[])
@@ -92,17 +94,6 @@ function factText(f: Facts | null, now: number) {
   ].join('\n')
 }
 
-// This chat's color: Cache Keeper's file for it, else the id's own color, as Nate's mods do.
-async function chatHex($: EngineInterface): Promise<string> {
-  const id = await $.session.id()
-  try {
-    const path = `${(await $.env.get('HOME')) ?? ''}${COLOR_DIR}/${id}.json`
-    const picked = parseColor(await $.fs.read(path))
-    if (picked !== null) return chatColor(picked).hex
-  } catch { /* No file: the id's own color. */ }
-  return chatColor(hashColor(id)).hex
-}
-
 type Collector = { linux: boolean | null }
 
 async function collect($: EngineInterface, state: Collector) {
@@ -189,29 +180,26 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    try {
-      const f = await read($, facts)
-      if (!f || e.props.hasSurvey) return next(e)
-      const left = await shown($, f)
-      if (left.length === 0) return next(e)
-      const el = $.ui.resolve(e)
-      const { Box, Text, Button } = el
-      const below = await next(e)
-      const hex = await chatHex($)
-      const text = `close-gate: ${left.map(item => item.text).join(' · ')} · ${age(await $.clock.now(), f.at)}`
-      const mine = critterCard(el, hex, [<Box key="close-gate" columnGap={2}>{critter(el, e.surface, hex, POSE.waiting, 20, 'close-gate')}<Text>{text}{' '}</Text><Box flexShrink={0} columnGap={2}><Button key="tips" label="tips" hotkey="c" plain onPress={() => openPane($)} /><Button key="dismiss" label="Dismiss" hotkey="x" plain onPress={() => dismiss($)} /></Box></Box>], 1)
-      return stack(el, mine, below, cardsOn(e, el))
-    } catch { return next(e) }
-  })
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => band($, e, next, async ({ Text, Button }) => {
+    const f = await read($, facts)
+    const left = f ? await shown($, f) : []
+    if (!f || left.length === 0) return null
+    return {
+      id: 'close-gate',
+      pose: POSE.waiting,
+      label: <Text>{`close-gate: ${left.map(item => item.text).join(' · ')} · ${age(await $.clock.now(), f.at)}`}{' '}</Text>,
+      buttons: [
+        <Button key="tips" label="tips" hotkey="c" plain onPress={() => openPane($)} />,
+        <Button key="dismiss" label="Dismiss" hotkey="x" plain onPress={() => dismiss($)} />,
+      ],
+    }
+  }))
 
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     try {
       const f = await read($, facts)
       const left = f ? await shown($, f) : []
-      if (left.length === 0) return next(e)
-      const modes = Array.isArray(e.props.modes) ? e.props.modes : []
-      return next({ ...e, props: { ...e.props, modes: [...modes, `${left.length} to close · /closeok tips`] } })
+      return next(left.length === 0 ? e : withNote(e, `${left.length} to close · /closeok tips`))
     } catch { return next(e) }
   })
 

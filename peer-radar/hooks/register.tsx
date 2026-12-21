@@ -1,7 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 import type { Board, Radar, Repo, Session } from '../types'
-import { COLOR_DIR, POSE, chatColor, critter, hashColor, parseColor } from './critter.mjs'
+import { colorOf } from './chat'
+// @ts-ignore: the shared critter copy is plain JavaScript (see its header)
+import { POSE, chatColor, critter, hashColor } from './critter.mjs'
 import { parseBoard, parseCounts, quote, relayTarget, statusText } from './helpers'
 import { card, mark } from './look'
 
@@ -35,12 +37,7 @@ async function localColors($: EngineInterface, home: string, sessions: Session[]
   const uuids = names.flatMap(name => { const match = FULL_ID.exec(name); return match ? [match[1]!] : [] })
   for (const { id } of sessions) {
     const full = uuids.find(uuid => uuid.startsWith(id))
-    colors[id] = hashColor(full ?? id)
-    if (!full) continue
-    try {
-      const picked = parseColor(await $.fs.read(`${home}${COLOR_DIR}/${full}.json`))
-      if (picked !== null) colors[id] = picked
-    } catch { /* No file: the id's own color. */ }
+    colors[id] = full ? await colorOf($, full) : hashColor(id)
   }
   return colors
 }

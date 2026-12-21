@@ -2,8 +2,10 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { CheckView } from '../types'
+import { band, withNote } from './band'
 import { card, mark } from './look'
-import { COLOR_DIR, POSE, card as critterCard, cardsOn, chatColor, critter, hashColor, parseColor, stack } from './critter.mjs'
+// @ts-ignore: the shared critter copy is plain JavaScript (see its header)
+import { POSE } from './critter.mjs'
 
 const changed = atom({ plugin: 'verify-gate', key: 'changed' } as const, [] as string[])
 const enabled = atom({ plugin: 'verify-gate', key: 'enabled' } as const, true)
@@ -83,17 +85,6 @@ async function choose($: EngineInterface, root: string, files: string[], manual 
     return { argv: [...runner, '-q', '-x'], cwd: root, name: 'pytest', timeoutMs: 120000, hash }
   }
   return null
-}
-
-// This chat's color: Cache Keeper's file for it, else the id's own color, as Nate's mods do.
-async function chatHex($: EngineInterface): Promise<string> {
-  const id = await $.session.id()
-  try {
-    const path = `${(await $.env.get('HOME')) ?? ''}${COLOR_DIR}/${id}.json`
-    const picked = parseColor(await $.fs.read(path))
-    if (picked !== null) return chatColor(picked).hex
-  } catch { /* No file: the id's own color. */ }
-  return chatColor(hashColor(id)).hex
 }
 
 let cwd = ''
@@ -281,25 +272,25 @@ export const register: Register = on => {
     return { text: await runManual($) }
   })
 
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    try {
-      const last = await read($, view)
-      if (e.props.hasSurvey || !last) return next(e)
-      const kit = $.ui.resolve(e)
-      const { Box, Text, Button } = kit
-      const age = last.kind === 'pass' ? ` ${Math.floor(((await $.clock.now()) - last.at) / 1000)}s ago` : ''
-      const flags = last.flags === undefined ? '' : ` — ${last.flags} ${last.flags === 1 ? 'flag' : 'flags'}`
-      const label = last.kind === 'untrusted' ? <Text>verify-gate: {mark(kit, 'warn')} untrusted: /verify-gate trust{flags}</Text>
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => band($, e, next, async kit => {
+    const last = await read($, view)
+    if (!last) return null
+    const { Text, Button } = kit
+    const age = last.kind === 'pass' ? ` ${Math.floor(((await $.clock.now()) - last.at) / 1000)}s ago` : ''
+    const flags = last.flags === undefined ? '' : ` — ${last.flags} ${last.flags === 1 ? 'flag' : 'flags'}`
+    return {
+      id: 'verify-gate',
+      pose: last.kind === 'running' ? POSE.working : last.kind === 'untrusted' ? POSE.waiting : last.kind === 'pass' ? POSE.done : { acc: ['bang'] },
+      label: last.kind === 'untrusted' ? <Text>verify-gate: {mark(kit, 'warn')} untrusted: /verify-gate trust{flags}</Text>
         : last.kind === 'running' ? <Text>verify-gate: {mark(kit, 'active')} running… {last.name}</Text>
         : last.kind === 'pass' ? <Text dimColor>verify-gate: {mark(kit, 'done')} {last.name}{age}{flags}</Text>
-        : <Text>verify-gate: {mark(kit, 'fail')} {last.name} exit {last.exitCode}{flags}</Text>
-      const below = await next(e)
-      const hex = await chatHex($)
-      const pose = last.kind === 'running' ? POSE.working : last.kind === 'untrusted' ? POSE.waiting : last.kind === 'pass' ? POSE.done : { acc: ['bang'] }
-      const mine = critterCard(kit, hex, [<Box key="verify-gate" columnGap={2}>{critter(kit, e.surface, hex, pose, 20, 'verify-gate')}{label}{last.kind === 'fail' && <Box flexShrink={0} columnGap={2}><Button key="log" label="log" hotkey="l" plain onPress={() => $.ui.open({ id: logPane, title: 'verify-gate log' })} /><Button key="rerun" label="rerun" hotkey="r" plain onPress={() => runManual($)} /></Box>}</Box>], 1)
-      return stack(kit, mine, below, cardsOn(e, kit))
-    } catch { return next(e) }
-  })
+        : <Text>verify-gate: {mark(kit, 'fail')} {last.name} exit {last.exitCode}{flags}</Text>,
+      buttons: last.kind === 'fail' && [
+        <Button key="log" label="log" hotkey="l" plain onPress={() => $.ui.open({ id: logPane, title: 'verify-gate log' })} />,
+        <Button key="rerun" label="rerun" hotkey="r" plain onPress={() => runManual($)} />,
+      ],
+    }
+  }))
 
   on('ui.render', { component: 'Pane', requestId: logPane }, async ($, e, next) => {
     try {
@@ -313,9 +304,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     try {
       const last = await read($, view)
-      if (last?.kind !== 'fail') return next(e)
-      const modes = Array.isArray(e.props.modes) ? e.props.modes : []
-      return next({ ...e, props: { ...e.props, modes: [...modes, `verify ✗ ${last.name} · /verify-gate log`] } })
+      return next(last?.kind === 'fail' ? withNote(e, `verify ✗ ${last.name} · /verify-gate log`) : e)
     } catch { return next(e) }
   })
 }

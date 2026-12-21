@@ -14,6 +14,15 @@ Each mod has a manifest, a hook module, tests, and type declarations:
   types/index.d.ts
 ```
 
+Some mods also carry shared files in `hooks/`. Each mod installs alone, so each has its own identical copy:
+
+- `critter.mjs`: the pixel critter, the chat colors and the card row, unchanged from Nate Herk's mods.
+- `look.tsx`: the status marks and the bordered cards of a pane.
+- `band.tsx`: the band above the prompt and the footer note. A mod gives the content of its band. `band.tsx` decides if and how it shows.
+- `chat.ts`: the color of a chat.
+
+`close-gate/hooks/` holds the source copies. `scripts/check-shared-copies.sh` compares the others with them, and `--fix` updates them.
+
 Claude Code supplies the `claude-code` runtime and test API.
 There is no standalone Node server or package installation in this repository.
 Git ignores runtime-generated `.claude-plugin/types/` folders.
@@ -23,7 +32,7 @@ Git ignores runtime-generated `.claude-plugin/types/` folders.
 Each module exports `register`. The module registers handlers for session, tool, command, and UI events.
 The mods use runtime atoms for session state. Waste-alarm, peer-radar, session-panel, and verify-gate also use the plugin store.
 Bands call the next UI handler before they add their own row.
-This lets multiple bands appear together.
+This lets multiple bands appear together. An error in one band leaves the others as they were.
 
 The mods disable automatic collectors, scans, checks, and deliverable records in headless sessions.
 Waste-alarm still counts Bash commands in headless sessions.

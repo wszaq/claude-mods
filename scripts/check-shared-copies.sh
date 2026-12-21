@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # Check that the shared hook files are identical in every mod that carries them.
 # Each mod installs alone, so each mod keeps its own copy of these files.
-# Usage: scripts/check-shared-copies.sh   (run from any folder)
-# Exit codes: 0 all copies match, 1 a copy differs or a source file is missing.
-# close-gate holds the source copy. After you change it, copy it to the other mods:
-#   for copy in */hooks/critter.mjs; do cp close-gate/hooks/critter.mjs "$copy" 2>/dev/null; done
+# Usage: scripts/check-shared-copies.sh [--fix | --help]   (run from any folder)
+#   --fix copies each file from close-gate, which holds the source copy, over the copies that differ.
+# Exit codes: 0 all copies match, 1 a copy differs or a source file is missing, 2 bad argument.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
+fix=0
+case "${1:-}" in
+  --fix) fix=1 ;;
+  -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  "") ;;
+  *) echo "unknown argument: $1 (try --help)" >&2; exit 2 ;;
+esac
+
 status=0
-for name in critter.mjs look.tsx; do
+for name in critter.mjs look.tsx band.tsx chat.ts; do
   source="close-gate/hooks/$name"
   if [ ! -f "$source" ]; then
     echo "missing source: $source" >&2
@@ -20,7 +27,10 @@ for name in critter.mjs look.tsx; do
   for copy in */hooks/"$name"; do
     [ -f "$copy" ] || continue
     count=$((count + 1))
-    if ! cmp -s "$source" "$copy"; then
+    cmp -s "$source" "$copy" && continue
+    if [ "$fix" -eq 1 ] && cp "$source" "$copy"; then
+      echo "updated $copy"
+    else
       echo "differs from $source: $copy" >&2
       status=1
     fi
