@@ -1,8 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Deliverable } from '../types'
+import { band as drawBand, withNote } from './band'
 import { card, mark } from './look'
-import { COLOR_DIR, POSE, card as critterCard, cardsOn, chatColor, critter, hashColor, parseColor, stack } from './critter.mjs'
+// @ts-ignore: the shared critter copy is plain JavaScript (see its header)
+import { POSE } from './critter.mjs'
 
 const PANE = 'deliverable-dock'
 const files = atom({ plugin: 'deliverable-dock', key: 'files' } as const, [] as Deliverable[])
@@ -65,17 +67,6 @@ async function ship($: EngineInterface, home: string, opener: string, item: Deli
   const message = `Shipped ${pathParts(target).name} to Downloads`
   $.ui.toast(message)
   return message
-}
-
-// This chat's color: Cache Keeper's file for it, else the id's own color, as Nate's mods do.
-async function chatHex($: EngineInterface): Promise<string> {
-  const id = await $.session.id()
-  try {
-    const path = `${(await $.env.get('HOME')) ?? ''}${COLOR_DIR}/${id}.json`
-    const picked = parseColor(await $.fs.read(path))
-    if (picked !== null) return chatColor(picked).hex
-  } catch { /* No file: the id's own color. */ }
-  return chatColor(hashColor(id)).hex
 }
 
 // The home folder and the file opener of a session that has a surface. Session start and a surface that
@@ -176,27 +167,26 @@ export const register: Register = (on, options) => {
     catch { return { text: 'Could not ship the deliverable.' } }
   })
 
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    try {
-      const path = await read($, band)
-      if (!path || e.props.hasSurvey) return next(e)
-      const kit = $.ui.resolve(e)
-      const { Box, Text, Button } = kit
-      const below = await next(e)
-      const item = (await read($, files)).find(one => one.path === path)
-      if (!item) return below
-      const hex = await chatHex($)
-      const mine = critterCard(kit, hex, [<Box key="deliverable-dock" columnGap={2}>{critter(kit, e.surface, hex, POSE.done, 20, 'deliverable-dock')}<Text>{pathParts(path).name} </Text><Box flexShrink={0} columnGap={2}><Button key="ship" label="ship" hotkey="s" plain onPress={() => attempt($, () => ship($, home, opener, item))} /><Button key="open" label="open" hotkey="o" plain onPress={() => attempt($, () => open($, opener, path))} /><Button key="dismiss" label="dismiss" hotkey="n" plain onPress={() => update($, band, current => current === path ? null : current)} /></Box></Box>], 1)
-      return stack(kit, mine, below, cardsOn(e, kit))
-    } catch { return next(e) }
-  })
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawBand($, e, next, async ({ Text, Button }) => {
+    const path = await read($, band)
+    const item = path && (await read($, files)).find(one => one.path === path)
+    if (!item) return null
+    return {
+      id: 'deliverable-dock',
+      pose: POSE.done,
+      label: <Text>{pathParts(path).name} </Text>,
+      buttons: [
+        <Button key="ship" label="ship" hotkey="s" plain onPress={() => attempt($, () => ship($, home, opener, item))} />,
+        <Button key="open" label="open" hotkey="o" plain onPress={() => attempt($, () => open($, opener, path))} />,
+        <Button key="dismiss" label="dismiss" hotkey="n" plain onPress={() => update($, band, current => current === path ? null : current)} />,
+      ],
+    }
+  }))
 
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     try {
       const path = await read($, band)
-      if (!path) return next(e)
-      const modes = Array.isArray(e.props.modes) ? e.props.modes : []
-      return next({ ...e, props: { ...e.props, modes: [...modes, `deliverable ${pathParts(path).name} · /ship`] } })
+      return next(path ? withNote(e, `deliverable ${pathParts(path).name} · /ship`) : e)
     } catch { return next(e) }
   })
 

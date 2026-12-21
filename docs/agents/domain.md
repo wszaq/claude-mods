@@ -52,7 +52,7 @@ If your output contradicts an existing ADR, surface it explicitly rather than si
 
 ## Decisions made before the ADRs
 
-This repo has no `GLOSSARY.md` and no `docs/adr/` yet. Earlier design facts are in these files:
+Decisions older than `docs/adr/0001` have no ADR. Those design facts are in these files:
 
 - `docs/architecture.md`: the layout of a mod, the events and state, the data boundaries and the limits.
 - `docs/reference/mods.md`: the reference for each mod.

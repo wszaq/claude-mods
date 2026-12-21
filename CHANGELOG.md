@@ -1,5 +1,14 @@
 # Changelog
 
+## Shared band module: close-gate 0.1.10, deliverable-dock 0.1.9, peer-radar 0.1.8, session-goal 0.4.3, session-panel 0.3.11, verify-gate 0.1.12, waste-alarm 0.1.8
+
+The bands, footer notes and chat colors look the same as before. Their code now sits in two shared files.
+
+- `hooks/band.tsx` draws the band above the prompt and adds the footer note. It holds the survey rule, the card with the critter, and the stacking over other mods' bands.
+- `hooks/chat.ts` finds a chat's color. Seven mods had their own version of this rule.
+- An error while a mod draws its band no longer makes the plugins beneath it draw a second time.
+- `scripts/check-shared-copies.sh --fix` copies each shared file from `close-gate/hooks/` to the mods that carry it.
+
 ## session-goal 0.4.2
 
 The done-template and the code comments say "the user" in place of a personal name. The goal text that `/sg` sends to `/goal` now reads the same for every user.

@@ -1,4 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
+import { band } from './band'
 import { countOpenItems, parseGit, parseLsof, parseSs } from './register'
 
 const BAND = {
@@ -313,4 +314,23 @@ test('session start still collects when command.register is refused', async ($, 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await clock.settle()
   expect(statuses > 0).toBe(true)
+})
+
+// The shared band module, called directly: only `$.ui.resolve` is needed before the band draws.
+const drawOnce = async (props: { hasSurvey?: boolean }, draw: () => Promise<null>) => {
+  const beneath = { type: 'Text', props: {}, children: ['MARKER'] } as any
+  let calls = 0
+  const engine = { ui: { resolve: () => ({}) } } as any
+  const drawn = await band(engine, { surface: 'terminal', props } as any, async () => { calls++; return beneath }, draw)
+  return { kept: drawn === beneath, calls }
+}
+
+test('an error while a band draws keeps what is beneath it, drawn once', async () => {
+  expect(await drawOnce({}, async () => { throw new Error('no clock') })).toEqual({ kept: true, calls: 1 })
+})
+
+test('a survey hides the band without drawing it', async () => {
+  let draws = 0
+  expect(await drawOnce({ hasSurvey: true }, async () => { draws++; return null })).toEqual({ kept: true, calls: 1 })
+  expect(draws).toBe(0)
 })

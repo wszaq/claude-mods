@@ -2,7 +2,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, TurnUsage } from 'claude-code'
 
 import type { Agent, Card, Collapsed, Mod, Output, Step, Total } from '../types'
-import { COLOR_DIR, PAL, POSE, card as critterCard, chatColor, critter, critterSvg, hashColor, parseColor } from './critter.mjs'
+import { thisChat } from './chat'
+// @ts-ignore: the shared critter copy is plain JavaScript (see its header)
+import { PAL, POSE, card as critterCard, critter, critterSvg } from './critter.mjs'
 
 const PANE = 'session'
 const TITLE = 'Session'
@@ -126,18 +128,6 @@ const finishSvg = (body: string) => {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${TRACK_H}" viewBox="0 0 ${width} ${TRACK_H}"><g transform="translate(0 2)">${one.source}</g>${finishFlag(one.width + 3)}</svg>`
 }
 const TRACK_CELLS = 20
-
-// This chat's color and its name: Cache Keeper's file for it, else the id's own color, as Nate's mods do.
-async function chatHex($: EngineInterface): Promise<{ hex: string; name: string }> {
-  const id = await $.session.id().catch(() => '')
-  let color = chatColor(hashColor(id))
-  try {
-    const path = `${(await $.env.get('HOME')) ?? ''}${COLOR_DIR}/${id}.json`
-    const picked = parseColor(await $.fs.read(path))
-    if (picked !== null) color = chatColor(picked)
-  } catch { /* No file: the id's own color. */ }
-  return { hex: color.hex, name: color.name }
-}
 
 // A subagent's avatar shows its model family. These colors never mean a chat, so CHAT_COLORS stays out.
 const familyColor = (model: string) => {
@@ -420,7 +410,7 @@ export const register: Register = on => {
     const refresh = async () => {
       await loadMods($)
     }
-    const chat = await chatHex($)
+    const chat = await thisChat($)
     const card = (id: Card, title: string, body: RenderChildren) => (
       <Box key={`card-${id}`} flexDirection="column" borderStyle="round" borderDimColor paddingX={1} marginBottom={1}>
         <Button key={`toggle-${id}`} plain onPress={toggle(id)}>

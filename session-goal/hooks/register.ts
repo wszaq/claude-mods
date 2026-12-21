@@ -1,6 +1,8 @@
 import type { EngineInterface, Register } from 'claude-code'
 // @ts-ignore: the shared critter copy is plain JavaScript (see its header)
-import { COLOR_DIR, PAL, POSE, bar, card, cardsOn, chatColor, critter, hashColor, parseColor, stack } from './critter.mjs'
+import { PAL, POSE, bar, card, cardsOn, critter } from './critter.mjs'
+import { band } from './band'
+import { thisChat } from './chat'
 
 // /sg [hint]: Haiku drafts a goal from the recent chat, the person approves it,
 // then the mod runs the built-in /goal with the draft plus the fixed done-template.
@@ -91,18 +93,6 @@ function clip(text: string, max: number): string {
 function hhmm(ms: number): string {
   const d = new Date(ms)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-
-// The chat's critter color, the same one the other mods' bands use.
-async function chatHex($: EngineInterface): Promise<string> {
-  try {
-    const id = await $.session.id()
-    try {
-      const picked = parseColor(await $.fs.read(`${(await $.env.get('HOME')) ?? ''}${COLOR_DIR}/${id}.json`))
-      if (picked !== null) return chatColor(picked).hex
-    } catch { /* No file: the id's own color. */ }
-    return chatColor(hashColor(id)).hex
-  } catch { return PAL.teal }
 }
 
 // While /rec is on, the band leaves out the goal text: it comes from the chat.
@@ -235,51 +225,47 @@ export const register: Register = on => {
 
   // The band above the prompt, like the other mods' cards: the goal /sg set, its round and its state.
   // The built-in /goal shows nothing of the rounds, and goal-meter shows the task plan, not these.
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const below = await next(e)
-    try {
-      if (!ours || (e.props as { hasSurvey?: boolean })?.hasSurvey) return below
-      const el = $.ui.resolve(e) as any
-      const { Box, Text, Button } = el
-      const hex = await chatHex($)
-      const goal = (await recording($)) ? '' : clip(shown, BAND_GOAL_CHARS)
-      const round = restarts + 1
-      const rounds = MAX_RESTARTS + 1
-      const state = nextRound ? `next round at ${hhmm(nextAt)}` : waiting ? 'waiting on you' : 'running'
-      const tone = nextRound ? 'warning' : waiting ? 'claude' : 'suggestion'
-      const status = `round ${round} of ${rounds} · ${state}`
-      const stop = Button({ key: 'stop-goal', label: 'stop goal', hotkey: 'q', plain: true, onPress: () => { endGoal(); goalLater($, 'clear'); redraw($) } })
-      const pose = waiting || nextRound ? POSE.waiting : POSE.working
-      if (!cardsOn(e, el)) {
-        const left = Box({ flexDirection: 'row', flexShrink: 1, children: [Text({ wrap: 'truncate-end', children: [
-          Text({ color: hex, bold: true, children: ['goal '] }),
-          Text({ children: [goal] }),
-          Text({ color: tone, children: [` │ ${status}`] }),
-        ] })] })
-        const row = Box({ flexDirection: 'row', justifyContent: 'space-between', width: '100%', columnGap: 2, children: [
-          Box({ flexDirection: 'row', columnGap: 1, flexShrink: 1, children: [critter(el, e.surface, hex, pose, 20, 'session goal'), left] }),
-          Box({ flexDirection: 'row', flexShrink: 0, children: [stop] }),
-        ] })
-        return stack(el, row, below, false)
-      }
-      // One bar segment a round: the rounds done, the round now (pulsing while it runs), the rounds left.
-      const segs = Array.from({ length: rounds }, (_, i) =>
-        i < restarts ? { weight: 1, color: 'suggestion', hex: PAL.green }
-          : i === restarts ? { weight: 1, color: tone, hex: nextRound ? PAL.amber : PAL.green, pulse: !waiting && !nextRound }
-            : { weight: 1 })
-      const mine = card(el, hex, [
-        Box({ flexDirection: 'row', columnGap: 1, alignItems: 'center', children: [
-          critter(el, e.surface, hex, pose, 20, 'session goal'),
-          Text({ color: hex, bold: true, children: ['session goal'] }),
-          Text({ color: tone, children: [status] }),
-        ] }),
-        bar(el, e.surface, segs, 24, 1),
-        ...(goal ? [Text({ dimColor: true, children: [goal] })] : []),
-        Box({ flexDirection: 'row', children: [stop] }),
-      ], 1)
-      return stack(el, mine, below, true)
-    } catch { return below }
-  })
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => band($, e, next, async kit => {
+    if (!ours) return null
+    const el = kit as any
+    const { Box, Text, Button } = el
+    const { hex } = await thisChat($)
+    const goal = (await recording($)) ? '' : clip(shown, BAND_GOAL_CHARS)
+    const round = restarts + 1
+    const rounds = MAX_RESTARTS + 1
+    const state = nextRound ? `next round at ${hhmm(nextAt)}` : waiting ? 'waiting on you' : 'running'
+    const tone = nextRound ? 'warning' : waiting ? 'claude' : 'suggestion'
+    const status = `round ${round} of ${rounds} · ${state}`
+    const stop = Button({ key: 'stop-goal', label: 'stop goal', hotkey: 'q', plain: true, onPress: () => { endGoal(); goalLater($, 'clear'); redraw($) } })
+    const pose = waiting || nextRound ? POSE.waiting : POSE.working
+    if (!cardsOn(e, el)) {
+      const left = Box({ flexDirection: 'row', flexShrink: 1, children: [Text({ wrap: 'truncate-end', children: [
+        Text({ color: hex, bold: true, children: ['goal '] }),
+        Text({ children: [goal] }),
+        Text({ color: tone, children: [` │ ${status}`] }),
+      ] })] })
+      const row = Box({ flexDirection: 'row', justifyContent: 'space-between', width: '100%', columnGap: 2, children: [
+        Box({ flexDirection: 'row', columnGap: 1, flexShrink: 1, children: [critter(el, e.surface, hex, pose, 20, 'session goal'), left] }),
+        Box({ flexDirection: 'row', flexShrink: 0, children: [stop] }),
+      ] })
+      return { own: row }
+    }
+    // One bar segment a round: the rounds done, the round now (pulsing while it runs), the rounds left.
+    const segs = Array.from({ length: rounds }, (_, i) =>
+      i < restarts ? { weight: 1, color: 'suggestion', hex: PAL.green }
+        : i === restarts ? { weight: 1, color: tone, hex: nextRound ? PAL.amber : PAL.green, pulse: !waiting && !nextRound }
+          : { weight: 1 })
+    return { own: card(el, hex, [
+      Box({ flexDirection: 'row', columnGap: 1, alignItems: 'center', children: [
+        critter(el, e.surface, hex, pose, 20, 'session goal'),
+        Text({ color: hex, bold: true, children: ['session goal'] }),
+        Text({ color: tone, children: [status] }),
+      ] }),
+      bar(el, e.surface, segs, 24, 1),
+      ...(goal ? [Text({ dimColor: true, children: [goal] })] : []),
+      Box({ flexDirection: 'row', children: [stop] }),
+    ], 1) }
+  }))
 
   on('command.run', { command: 'sg' }, async ($, e) => {
     const hint = e.args.trim()
