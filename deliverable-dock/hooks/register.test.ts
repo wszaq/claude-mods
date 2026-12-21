@@ -1,4 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
+import { commandFiles } from './files'
 
 const START = { cwd: '/work', surface: 'terminal' as const, isInteractive: true }
 const stat = (mtimeMs: number) => ({ kind: 'file' as const, size: 1, mtimeMs, isLink: false })
@@ -279,4 +280,32 @@ test('a failed ship or open from a button shows a toast and does not reject', as
   expect(toasts).toEqual(['Could not open deliverable'])
   await ui.press({ key: 'ship' })
   expect(toasts).toEqual(['Could not open deliverable', 'Could not copy deliverable'])
+})
+
+test('a file in an option or a redirect is found, with or without quotes', () => {
+  const found = (command: string) => commandFiles(command, new Set(['.pdf', '.html']), '/work', '/home/user')
+  expect(found('build --out=out/a.pdf')).toEqual(['/work/out/a.pdf'])
+  expect(found('build --out="out/My Deck.pdf" --quiet')).toEqual(['/work/out/My Deck.pdf'])
+  expect(found("build '/tmp/My Deck.PDF'; ls")).toEqual(['/tmp/My Deck.PDF'])
+  expect(found('render >b.html 2>~/log.html')).toEqual(['/work/b.html', '/home/user/log.html'])
+  expect(found("echo it's done && open ../c.pdf")).toEqual(['/c.pdf'])
+  expect(found('cat note.txt .pdf --format=pdf')).toEqual([])
+})
+
+test('Bash records a file that an option names', async ($, on) => {
+  const clock = mock.clock(on, { now: 200000 })
+  mock.env(on, { HOME: '/home/user' })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '', interrupted: false } }))
+  on('fs.stat', ($, e) => {
+    if (e.path === '/work/out/My Deck.pdf') return { value: stat(199000) }
+    throw new Error('ENOENT')
+  })
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Bash', command: 'build --out="out/My Deck.pdf"' })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'deliverable-dock', surface: 'terminal', component: 'Pane', requestId: 'deliverable-dock', props: PANE })
+  expect(await ui.find({ text: 'My Deck.pdf' })).toBeDefined()
 })

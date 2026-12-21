@@ -21,8 +21,9 @@ Some mods also carry shared files in `hooks/`. Each mod installs alone, so each 
 - `band.tsx`: the band above the prompt and the footer note. A mod gives the content of its band. `band.tsx` decides if and how it shows.
 - `chat.ts`: the color of a chat.
 - `live.ts`: whether a person can see the session, and the start-up work that waits for that.
+- `files.ts`: the files that a shell command names.
 
-`close-gate/hooks/` holds the source copies. `scripts/check-shared-copies.sh` compares the others with them, and `--fix` updates them.
+`close-gate/hooks/` holds the source copies, except `files.ts`, which `deliverable-dock/hooks/` holds. `scripts/check-shared-copies.sh` compares the others with them, and `--fix` updates them.
 
 Claude Code supplies the `claude-code` runtime and test API.
 There is no standalone Node server or package installation in this repository.

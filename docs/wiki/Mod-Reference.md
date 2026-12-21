@@ -148,6 +148,7 @@ The `extensions` option defaults to:
 `.pdf,.pptx,.docx,.xlsx,.html,.png,.jpg,.mp4,.mov,.zip`.
 Use a comma-separated list to select other file types.
 Successful Write calls can record a file. Successful Bash calls can record matching command tokens.
+A command can name the file as a word, in an option (`--out=report.pdf`) or in a redirect (`>report.html`).
 For Bash, the file must exist and have a modification time within the last two minutes.
 
 The list retains the latest 30 paths in the current session.

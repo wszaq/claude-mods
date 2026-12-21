@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Deliverable } from '../types'
 import { band as drawBand, withNote } from './band'
+import { absolute, commandFiles, extOf } from './files'
 import { attachLive, newLive, startLive } from './live'
 import { card, mark } from './look'
 // @ts-ignore: the shared critter copy is plain JavaScript (see its header)
@@ -14,22 +15,6 @@ const band = atom({ plugin: 'deliverable-dock', key: 'band' } as const, null as 
 function pathParts(path: string) {
   const end = path.lastIndexOf('/')
   return { folder: end === 0 ? '/' : path.slice(0, end), name: path.slice(end + 1) }
-}
-
-function absolute(path: string, cwd: string, home: string) {
-  const full = path === '~' ? home : path.startsWith('~/') ? home + path.slice(1) : path.startsWith('/') ? path : `${cwd}/${path}`
-  const parts: string[] = []
-  for (const part of full.split('/')) {
-    if (part === '..') parts.pop()
-    else if (part && part !== '.') parts.push(part)
-  }
-  return '/' + parts.join('/')
-}
-
-function commandPaths(command: string, extensions: Set<string>) {
-  const words = command.match(/"(?:\\.|[^"\\])*"|'[^']*'|[^\s]+/g) ?? []
-  return words.map(word => word.replace(/^["']|["']$/g, '').replace(/[;,)]$/, ''))
-    .filter(word => extensions.has(word.slice(word.lastIndexOf('.')).toLowerCase()))
 }
 
 async function record($: EngineInterface, path: string) {
@@ -104,7 +89,7 @@ export const register: Register = (on, options) => {
     try {
       if (live.isOn && result.deny === undefined && result.isError !== true) {
         const path = absolute(e.file_path, cwd, home)
-        if (extensions.has(path.slice(path.lastIndexOf('.')).toLowerCase())) await record($, path)
+        if (extensions.has(extOf(path))) await record($, path)
       }
     } catch { /* Recording must not block the tool. */ }
     return result
@@ -113,7 +98,7 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const result = await next(e)
     if (live.isOn && result.deny === undefined && result.isError !== true && !result.result.interrupted && !result.result.backgroundTaskId) {
-      pending.push(...commandPaths(e.command, extensions).map(path => absolute(path, cwd, home)))
+      pending.push(...commandFiles(e.command, extensions, cwd, home))
       if (pending.length > 0 && !flushScheduled) {
         flushScheduled = true
         const flush = async () => {

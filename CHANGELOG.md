@@ -1,5 +1,11 @@
 # Changelog
 
+## deliverable-dock 0.1.11, session-panel 0.3.12
+
+- deliverable-dock finds a file that a command names in an option (`--out=report.pdf`) or a redirect (`>report.html`). Before, only session-panel did.
+- Both mods find a quoted name with spaces in an option, such as `--out="My Deck.pdf"`.
+- The rule sits in the shared file `hooks/files.ts`.
+
 ## Shared live session module: close-gate 0.1.11, deliverable-dock 0.1.10, peer-radar 0.1.9, session-goal 0.4.4, verify-gate 0.1.13, waste-alarm 0.1.9
 
 `hooks/live.ts` decides if a person can see the session and runs the start-up work once. Five mods had their own version of this rule. It also fixes these cases:
