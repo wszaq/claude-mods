@@ -202,11 +202,14 @@ export const register: Register = on => {
     if (/session-handoff/.test(String((e as { skill?: unknown }).skill ?? ''))) { endGoal(); redraw($) }
     return next(e)
   }).catch(($, e, next) => next(e))
-  on('command.run', { command: 'session-handoff' }, async ($, e, next) => {
-    endGoal()
-    redraw($)
-    return next(e)
-  }).catch(($, e, next) => next(e))
+  // The skill has a plain name as a personal copy and a prefixed name in the core kit.
+  for (const command of ['session-handoff', 'aurora-core-kit:session-handoff']) {
+    on('command.run', { command }, async ($, e, next) => {
+      endGoal()
+      redraw($)
+      return next(e)
+    }).catch(($, e, next) => next(e))
+  }
 
   // A goal paused on a question for the user, or on a round cap: the answer sets the same goal again
   // at once, with the restarts counted from zero.

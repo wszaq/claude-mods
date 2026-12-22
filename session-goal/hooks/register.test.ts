@@ -161,6 +161,20 @@ test('after /session-handoff an answer sets no goal again', async ($, on) => {
   expect(e.goals).toHaveLength(1)
 })
 
+for (const command of ['session-handoff', 'aurora-core-kit:session-handoff']) {
+  test(`after a typed /${command} an answer sets no goal again`, async ($, on) => {
+    const e = engine(on, { lastReply: 'BLOCKED: needs the API key from the user.' })
+    on('command.run', { command }, () => ({ text: '' }))
+    await $.session.start(START)
+    await $.command.run(sg())
+    await e.clock.advance(10)
+    await $.command.run(run(command))
+    await $.prompt.submit(PROMPT)
+    await e.clock.advance(10)
+    expect(e.goals).toHaveLength(1)
+  })
+}
+
 test('a plain chat reply without a DECISION or BLOCKED question sets no goal again', async ($, on) => {
   const e = engine(on, { lastReply: 'Working on the retry path now.' })
   await $.session.start(START)

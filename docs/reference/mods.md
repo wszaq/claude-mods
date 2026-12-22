@@ -36,7 +36,7 @@ The pane has two cards: Tips and Close facts. Each card opens or closes with its
 If present, claim files use `~/.claude/session-claims/<session-id>.json` and the matching Markdown file.
 The mod counts every `- [ ] ` line in that Markdown file.
 Close-related English prompts can receive a facts block of at most 1,200 characters.
-The `session-handoff` skill receives a hint to call the facts tool.
+The `session-handoff` skill, plain or from `aurora-core-kit`, receives a hint to call the facts tool.
 There are no user options.
 
 ## waste-alarm
@@ -104,7 +104,7 @@ A new check cancels an older check for the same repository.
 A failed check shows a band with log (`l`) and rerun (`r`) buttons.
 On supported engines, a distinct failure appends one user note with the last 15 output lines.
 The log buffer retains at most 65,536 characters.
-If the optional plain-language checker exists, Markdown files also get advisory flags.
+If the optional plain-language checker exists, Markdown files also get advisory flags. The mod looks in the `aurora-core-kit` clone first, then in `~/.claude/skills`.
 These flags do not fail the repository check. There are no user options.
 
 ## peer-radar
@@ -254,5 +254,5 @@ If Haiku fails, the draft is the hint or the previous draft. With neither, `/sg`
 If a goal is already set, `/sg` asks before it replaces it.
 
 A question that only you can answer pauses the goal: the last message names DECISION or BLOCKED, and the handoff does not run.
-Your next typed reply sets the same goal again. After `/session-handoff` runs, a reply sets no goal.
+Your next typed reply sets the same goal again. After `/session-handoff` or `/aurora-core-kit:session-handoff` runs, a reply sets no goal.
 If you stopped a turn to type `/sg` and then end it without a new goal (Cancel, Keep, or a failed draft), the mod resumes the stopped work.

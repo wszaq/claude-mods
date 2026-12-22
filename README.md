@@ -98,7 +98,7 @@ Some features need tools that this repository does not supply:
 - peer-radar needs `~/.claude/hooks/session-register.py` for session boards and relay messages.
 - peer-radar can show an existing Linux `sh-vault-stable-sync` service.
 - waste-alarm can read tips from [Token Dashboard](https://github.com/wszaq/token-dashboard).
-- verify-gate can use an existing `~/.claude/skills/plain-language/plain-check.py` checker.
+- verify-gate can use the `plain-check.py` checker from an `aurora-core-kit` clone in `~/_WAJBKODING` or `~/Work/_WAJBKODING`, or else `~/.claude/skills/plain-language/plain-check.py`.
 
 Missing tools do not supply the corresponding feature.
 See [the reference](docs/reference/mods.md) before you enable an integration.

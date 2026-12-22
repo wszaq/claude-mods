@@ -232,13 +232,16 @@ export const register: Register = on => {
     catch { return next(e) }
   })
 
-  on('skill.prompt', { skill: 'session-handoff' }, async ($, e, next) => {
-    if (!live.isOn) return next(e)
-    try {
-      const result = await next(e)
-      return { text: `${result.text}\n${HINT}` }
-    } catch { return next(e) }
-  })
+  // The skill has a plain name as a personal copy and a prefixed name in the core kit.
+  for (const skill of ['session-handoff', 'aurora-core-kit:session-handoff']) {
+    on('skill.prompt', { skill }, async ($, e, next) => {
+      if (!live.isOn) return next(e)
+      try {
+        const result = await next(e)
+        return { text: `${result.text}\n${HINT}` }
+      } catch { return next(e) }
+    })
+  }
 
   on('prompt.submit', async ($, e, next) => {
     if (!live.isOn) return next(e)
