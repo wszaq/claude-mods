@@ -195,6 +195,15 @@ test('Markdown advisory shows only the flag count', async ($, on) => {
   }
 })
 
+test('the checker in the core kit wins over a personal copy', async ($, on) => {
+  const kitScript = '/home/test/_WAJBKODING/repos/aurora-coding-kit/plugins/aurora-core-kit/skills/plain-language/plain-check.py'
+  const kit = fixture(on, { [kitScript]: '', '/home/test/.claude/skills/plain-language/plain-check.py': '' })
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: true })
+  await editAndFinish($, kit.clock, '/repo/note.md')
+  const scripts = kit.runs.map(run => run.argv[1]).filter(arg => arg?.endsWith('plain-check.py'))
+  expect(scripts).toEqual([kitScript])
+})
+
 test('Markdown outside git gets an advisory in its own directory and no test check', async ($, on) => {
   const kit = fixture(on, {
     '/home/test/.claude/skills/plain-language/plain-check.py': '',

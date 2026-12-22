@@ -98,6 +98,21 @@ async function clearRunning($: EngineInterface, name: string | undefined): Promi
   if (name) await update($, view, old => old?.kind === 'running' && old.name === name ? null : old)
 }
 
+// The checker comes from the core kit clone (Mac and Windows, then Linux). A personal copy is the last choice.
+const PLAIN_CHECK = [
+  '_WAJBKODING/repos/aurora-coding-kit/plugins/aurora-core-kit/skills/plain-language/plain-check.py',
+  'Work/_WAJBKODING/repos/aurora-coding-kit/plugins/aurora-core-kit/skills/plain-language/plain-check.py',
+  '.claude/skills/plain-language/plain-check.py',
+]
+
+async function plainCheck($: EngineInterface, home: string): Promise<string | null> {
+  for (const path of PLAIN_CHECK) {
+    const script = `${home}/${path}`
+    if (await $.fs.exists(script)) return script
+  }
+  return null
+}
+
 async function run($: EngineInterface, root: string, files: string[], manual = false, advisoryOnly = false): Promise<void> {
   const prior = active.get(root)
   prior?.cancel()
@@ -155,8 +170,8 @@ async function run($: EngineInterface, root: string, files: string[], manual = f
   }
 
   if (markdown.length && home && platform) {
-    const script = `${home}/.claude/skills/plain-language/plain-check.py`
-    if (await $.fs.exists(script)) {
+    const script = await plainCheck($, home)
+    if (script) {
       try {
         const report = await $.process.run(['python3', script, ...markdown], { cwd: root, timeoutMs: 120000 })
         const flags = report.stdout.split('\n').filter(line => line.trim() && !line.startsWith('-- ')).length

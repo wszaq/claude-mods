@@ -1,5 +1,10 @@
 # Changelog
 
+## Core kit skill names: close-gate 0.1.12, session-goal 0.4.5, verify-gate 0.1.14
+
+- close-gate and session-goal react to `aurora-core-kit:session-handoff` as they do to `session-handoff`.
+- verify-gate finds `plain-check.py` in the `aurora-core-kit` clone. The copy in `~/.claude/skills` is the last choice.
+
 ## deliverable-dock 0.1.11, session-panel 0.3.12
 
 - deliverable-dock finds a file that a command names in an option (`--out=report.pdf`) or a redirect (`>report.html`). Before, only session-panel did.
