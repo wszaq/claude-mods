@@ -70,10 +70,10 @@ test('all-clear band leaves only MARKER on terminal and desktop', async ($, on) 
 for (const skill of ['session-handoff', 'aurora-core-kit:session-handoff']) {
   test(`${skill} gets the hint to call the facts tool`, async ($, on) => {
     const clock = world(on, '## main\n')
-    on('skill.prompt', { skill }, () => ({ text: 'BODY' }))
+    on('skill.prompt', { skill }, ($, e) => ({ text: e.text }))
     await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
     await clock.settle()
-    const { text } = await $.skill.prompt({ skill, args: '' } as any)
+    const { text } = await $.skill.prompt({ skill, text: 'BODY' } as any)
     expect(text).toContain('BODY')
     expect(text).toContain('running_state')
   })
